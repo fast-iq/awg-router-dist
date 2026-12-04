@@ -19,7 +19,7 @@
 #   - NOTIFY_CMD, when configured, receives queued events at recovery or on
 #     the next boot (works around a dead uplink at incident time).
 
-VERSION=3.2
+VERSION=3.3
 
 CONF=/etc/awg-watchdog.conf
 [ -f "$CONF" ] && . "$CONF"
@@ -46,19 +46,23 @@ log() {
 	tail -n 400 "$LOGFILE" >"$LOGFILE.tmp" && mv "$LOGFILE.tmp" "$LOGFILE"
 }
 
-notify() { # <text> - queue durably, fire immediately if a command is set
+notify() { # <text> - queue durably, then attempt immediate delivery
 	echo "$(date +%s) $1" >>"$EVENTS"
+	tail -n 15 "$EVENTS" >"$EVENTS.tmp" && mv "$EVENTS.tmp" "$EVENTS"
 	sync
-	[ -n "$NOTIFY_CMD" ] && AWG_EVENT="$1" sh -c "$NOTIFY_CMD" >/dev/null 2>&1
+	flush_events
 }
 
-flush_events() { # deliver queued events and clear the queue
+flush_events() { # deliver queued events; clear the queue ONLY on success
 	[ -s "$EVENTS" ] || return 0
-	txt=$(tail -n 15 "$EVENTS")
+	[ -n "$NOTIFY_CMD" ] || return 0
 	log "flushing $(wc -l <"$EVENTS") queued event(s)"
-	[ -n "$NOTIFY_CMD" ] && AWG_EVENT="$txt" sh -c "$NOTIFY_CMD" >/dev/null 2>&1
-	: >"$EVENTS"
-	sync
+	if AWG_EVENT="$(tail -n 15 "$EVENTS")" sh -c "$NOTIFY_CMD" >"$LOGFILE.notify" 2>&1; then
+		: >"$EVENTS"
+		sync
+	else
+		log "notify delivery FAILED: $(tail -c 200 "$LOGFILE.notify" | tr '\n' ' ')"
+	fi
 }
 
 persist_state() { # mirror the ring to flash (survives hang/power loss)
