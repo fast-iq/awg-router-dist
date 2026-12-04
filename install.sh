@@ -25,6 +25,12 @@ wget -qO /www/luci-static/resources/protocol/amneziawg.js "$D/luci/amneziawg.js"
 wget -qO /usr/share/rpcd/ucode/luci.amneziawg             "$D/luci/luci.amneziawg"
 /etc/init.d/rpcd restart
 
+# restarting rpcd (= ubus daemon) can leave netifd registrations stale, which
+# breaks "ubus call network.interface ... status" until netifd reconnects.
+# Restart the network service so the control plane is coherent again.
+echo "* restarting network (brief internet blip ~10s)"
+/etc/init.d/network restart
+
 echo "* versions now on device:"
 ls -l /usr/bin/awg-watchdog /www/luci-static/resources/protocol/amneziawg.js
 echo "DONE. Check: logread -e awg-watchdog | tail -5"

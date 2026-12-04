@@ -75,8 +75,8 @@ iface_dev_retry() { # retry once - netifd may be mid-reload
 	echo "$dev"
 }
 
-control_plane_ok() { # ubus daemon answering at all
-	ubus list >/dev/null 2>&1
+control_plane_ok() { # netifd must ANSWER, not just the ubus daemon exist
+	ubus call network.interface dump 2>/dev/null | grep -q '"interface"'
 }
 
 probe() { # <device> <ip> -> 0 when reachable
