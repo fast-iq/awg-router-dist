@@ -69,6 +69,16 @@ iface_dev() { # netifd interface name -> l3 device, empty when not up
 		jsonfilter -e '@.l3_device' 2>/dev/null
 }
 
+iface_dev_retry() { # retry once - netifd may be mid-reload
+	dev=$(iface_dev "$1")
+	[ -z "$dev" ] && { sleep 3; dev=$(iface_dev "$1"); }
+	echo "$dev"
+}
+
+control_plane_ok() { # ubus daemon answering at all
+	ubus list >/dev/null 2>&1
+}
+
 probe() { # <device> <ip> -> 0 when reachable
 	dev=$1; ip=$2
 	[ -n "$dev" ] || return 2   # interface not up at all
@@ -142,12 +152,33 @@ sleep "$BOOT_GRACE"
 
 tunnel_fail=0
 wan_fail=0
+wan_dead=0
+ctl_fail=0
 state=""
 
 while :; do
 	[ -f "$PAUSE" ] && { sleep "$CHECK_INTERVAL"; continue; }
 
-	tdev=$(iface_dev "$TUNNEL_IF")
+	# a dead ubus/netifd control plane looks exactly like "no devices" to the
+	# probes - classify it apart, or we false-positive wan-dead and flap links
+	if ! control_plane_ok; then
+		ctl_fail=$((ctl_fail + 1))
+		if [ "$ctl_fail" = 1 ]; then
+			log "control plane down: ubus not answering"
+			notify "awg-watchdog: ubus control plane unreachable"
+		fi
+		if [ "$ctl_fail" -ge 5 ]; then
+			log "control plane dead for $ctl_fail checks -> restarting network service"
+			/etc/init.d/network restart >/dev/null 2>&1
+			ctl_fail=0
+			sleep 60
+		fi
+		sleep "$CHECK_INTERVAL"
+		continue
+	fi
+	[ "$ctl_fail" != 0 ] && { log "control plane recovered"; ctl_fail=0; }
+
+	tdev=$(iface_dev_retry "$TUNNEL_IF")
 
 	if probe "$tdev" "$TUNNEL_TEST_IP"; then
 		if [ "$state" != "ok" ]; then
@@ -158,13 +189,15 @@ while :; do
 		fi
 		tunnel_fail=0
 		wan_fail=0
+		wan_dead=0
 		sleep "$CHECK_INTERVAL"
 		continue
 	fi
 
 	# tunnel unreachable - classify by probing the uplink bypassing it
-	if probe "$(iface_dev "$WAN_IF")" "$WAN_TEST_IP"; then
+	if probe "$(iface_dev_retry "$WAN_IF")" "$WAN_TEST_IP"; then
 		wan_ok=1
+		wan_dead=0
 	else
 		wan_ok=0
 	fi
@@ -191,10 +224,14 @@ while :; do
 			recover_wan
 		fi
 	else
+		wan_dead=$((wan_dead + 1))
 		wan_fail=$((wan_fail + 1))
-		log "wan dead -> restarting wan iface (attempt $wan_fail/$WAN_RESTARTS_BEFORE_REBOOT)"
-		recover_wan
-		if [ "$wan_fail" -ge "$WAN_RESTARTS_BEFORE_REBOOT" ]; then
+		if [ "$wan_dead" -lt 2 ]; then
+			log "wan probe failed (confirm pending, no action yet)"
+		else
+			log "wan dead -> restarting wan iface (attempt $wan_fail/$WAN_RESTARTS_BEFORE_REBOOT)"
+			recover_wan
+			if [ "$wan_fail" -ge "$WAN_RESTARTS_BEFORE_REBOOT" ]; then
 			[ -n "$MODEM_POWER_CYCLE_CMD" ] && \
 				{ log "power-cycling modem USB port"; sh -c "$MODEM_POWER_CYCLE_CMD"; sleep 30; }
 			if [ "$SAFE" = 1 ] || [ "$(recent_reboots)" -ge "$REBOOT_LOOP_LIMIT" ]; then
@@ -205,6 +242,7 @@ while :; do
 			else
 				do_reboot "uplink unrecoverable after $wan_fail restart attempts"
 			fi
+		fi
 		fi
 	fi
 
