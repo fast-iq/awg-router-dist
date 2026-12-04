@@ -1,0 +1,213 @@
+#!/bin/sh
+# awg-watchdog - escalating recovery for AmneziaWG over flaky 3G uplinks.
+#
+# Every CHECK_INTERVAL seconds:
+#   1. probe the tunnel (ping TUNNEL_TEST_IP via the tunnel device)
+#   2. on failure, probe the uplink bypassing the tunnel (ping WAN_TEST_IP
+#      via the WAN device) and log a diagnosis line
+#   3. escalate: restart tunnel iface -> restart WAN iface (plus optional
+#      redial / USB power-cycle hooks) -> reboot (loop-guarded), persisting
+#      state and events to the overlay filesystem.
+#
+# Durability model (router may be unreachable / hard to reach):
+#   - state transitions and events are mirrored to $STATEDIR (flash) and
+#     survive hangs and power loss;
+#   - at boot the previous shutdown is classified: clean stop, watchdog
+#     reboot, or UNEXPECTED RESET (hang / power loss);
+#   - REBOOT_LOOP_LIMIT watchdog reboots inside REBOOT_LOOP_WINDOW seconds
+#     switch the service into safe mode (recovery without reboots);
+#   - NOTIFY_CMD, when configured, receives queued events at recovery or on
+#     the next boot (works around a dead uplink at incident time).
+
+CONF=/etc/awg-watchdog.conf
+[ -f "$CONF" ] && . "$CONF"
+
+: "${TUNNEL_IF:=awg}" "${WAN_IF:=wwan}"
+: "${TUNNEL_TEST_IP:=10.8.0.1}" "${WAN_TEST_IP:=1.1.1.1}"
+: "${CHECK_INTERVAL:=60}" "${BOOT_GRACE:=120}"
+: "${TUNNEL_RESTARTS_BEFORE_WAN:=2}" "${WAN_RESTARTS_BEFORE_REBOOT:=5}"
+: "${REBOOT_LOOP_LIMIT:=2}" "${REBOOT_LOOP_WINDOW:=86400}"
+: "${WAN_RESTART_CMD:=}" "${MODEM_POWER_CYCLE_CMD:=}" "${NOTIFY_CMD:=}"
+: "${STATEDIR:=/etc}"
+
+LOGFILE=/tmp/awg-watchdog.log
+INCIDENT=$STATEDIR/awg-watchdog.lastincident
+EVENTS=$STATEDIR/awg-watchdog.events
+BOOTMARK=$STATEDIR/awg-watchdog.bootstate
+REBOOTLOG=$STATEDIR/awg-watchdog.reboots
+LASTSTATE=$STATEDIR/awg-watchdog.laststate
+PAUSE=/tmp/awg-watchdog.pause
+
+log() {
+	logger -t awg-watchdog "$*"
+	echo "$(date +%s) $*" >>"$LOGFILE"
+	tail -n 400 "$LOGFILE" >"$LOGFILE.tmp" && mv "$LOGFILE.tmp" "$LOGFILE"
+}
+
+notify() { # <text> - queue durably, fire immediately if a command is set
+	echo "$(date +%s) $1" >>"$EVENTS"
+	sync
+	[ -n "$NOTIFY_CMD" ] && AWG_EVENT="$1" sh -c "$NOTIFY_CMD" >/dev/null 2>&1
+}
+
+flush_events() { # deliver queued events and clear the queue
+	[ -s "$EVENTS" ] || return 0
+	txt=$(tail -n 15 "$EVENTS")
+	log "flushing $(wc -l <"$EVENTS") queued event(s)"
+	[ -n "$NOTIFY_CMD" ] && AWG_EVENT="$txt" sh -c "$NOTIFY_CMD" >/dev/null 2>&1
+	: >"$EVENTS"
+	sync
+}
+
+persist_state() { # mirror the ring to flash (survives hang/power loss)
+	cp -f "$LOGFILE" "$LASTSTATE" 2>/dev/null
+	sync
+}
+
+iface_dev() { # netifd interface name -> l3 device, empty when not up
+	ubus call network.interface "$1" status 2>/dev/null | \
+		jsonfilter -e '@.l3_device' 2>/dev/null
+}
+
+probe() { # <device> <ip> -> 0 when reachable
+	dev=$1; ip=$2
+	[ -n "$dev" ] || return 2   # interface not up at all
+	ping -c 3 -W 3 -w 10 -I "$dev" "$ip" >/dev/null 2>&1
+}
+
+restart_iface() { # <netifd iface>
+	log "restarting netifd interface $1"
+	ubus call network.interface "$1" down >/dev/null 2>&1
+	sleep 2
+	ubus call network.interface "$1" up >/dev/null 2>&1
+}
+
+recover_wan() {
+	restart_iface "$WAN_IF"
+	[ -n "$WAN_RESTART_CMD" ] && { log "running WAN_RESTART_CMD"; sh -c "$WAN_RESTART_CMD"; }
+}
+
+tunnel_diag() {
+	dev=$(iface_dev "$TUNNEL_IF")
+	[ -n "$dev" ] || { echo "tunnel iface down (no device)"; return; }
+	hs=$(awg show "$dev" latest-handshake 2>/dev/null)
+	echo "tunnel dev=$dev last-handshake=$hs"
+}
+
+wan_diag() {
+	dev=$(iface_dev "$WAN_IF")
+	gw=$(ubus call network.interface "$WAN_IF" status 2>/dev/null | \
+		jsonfilter -e '@.route[0].nexthop' 2>/dev/null)
+	echo "wan dev=${dev:-none} gw=${gw:-none}"
+}
+
+recent_reboots() { # watchdog reboots inside the loop window
+	[ -f "$REBOOTLOG" ] || { echo 0; return; }
+	awk -v n="$(date +%s)" -v w="$REBOOT_LOOP_WINDOW" '$1 > n-w' "$REBOOTLOG" | wc -l
+}
+
+do_reboot() { # <reason>
+	log "rebooting: $1 (state mirrored to $LASTSTATE)"
+	cp -f "$LOGFILE" "$INCIDENT" 2>/dev/null
+	persist_state
+	notify "awg-watchdog: rebooting - $1"
+	echo "$(date +%s)" >>"$REBOOTLOG"
+	echo wdt-reboot >"$BOOTMARK"
+	sync
+	sleep 1
+	reboot
+	exit 0
+}
+
+# ---- boot forensics ----------------------------------------------------
+if [ -f "$BOOTMARK" ]; then
+	case "$(cat "$BOOTMARK" 2>/dev/null)" in
+		wdt-reboot) log "boot: previous exit was a watchdog-initiated reboot" ;;
+		running)    log "boot: UNEXPECTED RESET (no clean stop - system hang or power loss)"
+		            notify "awg-watchdog: UNEXPECTED RESET detected (hang or power loss)" ;;
+	esac
+fi
+echo running >"$BOOTMARK"
+
+SAFE=0
+rb=$(recent_reboots)
+if [ "$rb" -ge "$REBOOT_LOOP_LIMIT" ]; then
+	SAFE=1
+	log "SAFE MODE: $rb watchdog reboots in the last $((REBOOT_LOOP_WINDOW / 3600))h - reboots suppressed, recovery only"
+fi
+flush_events
+
+# boot grace: give the modem time to attach and register
+sleep "$BOOT_GRACE"
+
+tunnel_fail=0
+wan_fail=0
+state=""
+
+while :; do
+	[ -f "$PAUSE" ] && { sleep "$CHECK_INTERVAL"; continue; }
+
+	tdev=$(iface_dev "$TUNNEL_IF")
+
+	if probe "$tdev" "$TUNNEL_TEST_IP"; then
+		if [ "$state" != "ok" ]; then
+			log "RECOVERED: tunnel reachable again (after t_fail=$tunnel_fail w_fail=$wan_fail)"
+			state="ok"
+			persist_state
+			flush_events
+		fi
+		tunnel_fail=0
+		wan_fail=0
+		sleep "$CHECK_INTERVAL"
+		continue
+	fi
+
+	# tunnel unreachable - classify by probing the uplink bypassing it
+	if probe "$(iface_dev "$WAN_IF")" "$WAN_TEST_IP"; then
+		wan_ok=1
+	else
+		wan_ok=0
+	fi
+
+	new_state="tunnel-dead"
+	[ "$wan_ok" = "0" ] && new_state="wan-dead"
+
+	if [ "$new_state" != "$state" ]; then
+		log "STATE $new_state: $(tunnel_diag); $(wan_diag)"
+		notify "awg-watchdog: $new_state detected ($(tunnel_diag); $(wan_diag))"
+		persist_state
+		state="$new_state"
+	fi
+
+	if [ "$wan_ok" = 1 ]; then
+		tunnel_fail=$((tunnel_fail + 1))
+		if [ "$tunnel_fail" -lt "$TUNNEL_RESTARTS_BEFORE_WAN" ]; then
+			log "tunnel dead but wan ok -> restarting tunnel iface"
+			restart_iface "$TUNNEL_IF"
+		else
+			log "tunnel dead $tunnel_fail times with wan ok -> escalating to wan restart"
+			tunnel_fail=0
+			wan_fail=$((wan_fail + 1))
+			recover_wan
+		fi
+	else
+		wan_fail=$((wan_fail + 1))
+		log "wan dead -> restarting wan iface (attempt $wan_fail/$WAN_RESTARTS_BEFORE_REBOOT)"
+		recover_wan
+		if [ "$wan_fail" -ge "$WAN_RESTARTS_BEFORE_REBOOT" ]; then
+			[ -n "$MODEM_POWER_CYCLE_CMD" ] && \
+				{ log "power-cycling modem USB port"; sh -c "$MODEM_POWER_CYCLE_CMD"; sleep 30; }
+			if [ "$SAFE" = 1 ] || [ "$(recent_reboots)" -ge "$REBOOT_LOOP_LIMIT" ]; then
+				SAFE=1
+				log "reboot suppressed (watchdog reboot loop; manual intervention via logs needed)"
+				notify "awg-watchdog: recovery exhausted but reboot loop - SAFE MODE, investigate"
+				wan_fail=0   # keep trying soft recovery once per period
+			else
+				do_reboot "uplink unrecoverable after $wan_fail restart attempts"
+			fi
+		fi
+	fi
+
+	# give the recovery action time to converge before the next probe
+	sleep 30
+done
