@@ -1,0 +1,13 @@
+{
+	"admin/status/awgwatchdog": {
+		"title": "AWG Watchdog",
+		"order": 95,
+		"action": {
+			"type": "view",
+			"view": "status/awgwatchdog"
+		},
+		"depends": {
+			"acl": [ "luci-app-awg-watchdog" ]
+		}
+	}
+}

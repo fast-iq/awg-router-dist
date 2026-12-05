@@ -1,0 +1,81 @@
+'use strict';
+
+// rpcd ucode module: AWG watchdog history + one-click forensic report.
+// Serves the LuCI view; secrets never appear here beyond file paths - the
+// report script itself performs the redaction before packing.
+
+import { readfile, popen } from 'fs';
+
+function readTail(path, n) {
+	let s = readfile(path);
+
+	if (s == null)
+		return null;
+
+	s = rtrim(s, '\n');
+	if (length(s) == 0)
+		return '';
+
+	let lines = split(s, '\n');
+
+	// ucode splice() deletes and returns the MUTATED array, not the removed
+	// items: drop the head to keep the newest n lines
+	if (length(lines) > n)
+		lines = splice(lines, 0, length(lines) - n);
+
+	return join('\n', lines);
+}
+
+function firstLine(startsWith, path) {
+	let s = readfile(path);
+
+	if (s == null)
+		return null;
+
+	for (let line in split(s, '\n')) {
+		if (index(line, startsWith) == 0)
+			return rtrim(substr(line, length(startsWith)), '\r');
+	}
+
+	return null;
+}
+
+const methods = {
+	get_status: () => {
+		let uptime = readfile('/proc/uptime');
+
+		return {
+			version: firstLine('VERSION=', '/usr/bin/awg-watchdog'),
+			paused: readfile('/tmp/awg-watchdog.pause') != null,
+			bootstate: readfile('/etc/awg-watchdog.bootstate'),
+			uptime: (uptime != null) ? split(uptime, ' ')[0] : null,
+			ring: readTail('/tmp/awg-watchdog.log', 80),
+			laststate: readTail('/etc/awg-watchdog.laststate', 40),
+			incident: readTail('/etc/awg-watchdog.lastincident', 40),
+			reboots: readTail('/etc/awg-watchdog.reboots', 30),
+			events: readTail('/etc/awg-watchdog.events', 30),
+		};
+	},
+
+	run_report: () => {
+		let stream = popen('/usr/bin/awg-report --quiet 2>&1');
+		let out = trim(stream.read('all') ?? '');
+
+		stream.close();
+
+		let lines = split(out, '\n');
+		let last = lines[length(lines) - 1];
+		let sep = index(last, ' ');
+
+		if (index(last, '/tmp/awg-report-') != 0)
+			return { ok: false, error: out };
+
+		return {
+			ok: true,
+			archive: (sep >= 0) ? substr(last, 0, sep) : last,
+			web: (sep >= 0) ? substr(last, sep + 1) : null,
+		};
+	},
+};
+
+return { 'luci.awgwatchdog': methods };

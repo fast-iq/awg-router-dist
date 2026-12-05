@@ -1,0 +1,10 @@
+{
+	"luci-app-awg-watchdog": {
+		"description": "Grant access to AWG watchdog history and forensic report",
+		"read": {
+			"ubus": {
+				"luci.awgwatchdog": [ "get_status", "run_report" ]
+			}
+		}
+	}
+}

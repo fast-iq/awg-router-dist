@@ -1,0 +1,156 @@
+#!/bin/sh
+# awg-report - one-shot forensic snapshot for the awg-router setup.
+#
+# Collects everything needed to reconstruct "what happened to the link and to
+# the Pi" into /tmp/awg-report-<ts>.tar.gz: system state, kernel ring, syslog,
+# network/kernel routes, modem & USB, wireguard runtime, watchdog durable
+# state and history, packages, services, wifi, auth log, traffic counters.
+# Every section is stamped with epoch + UTC so timelines can be correlated.
+#
+# Redaction (secrets never leave the device): private_key / preshared_key /
+# awg_i1..i5 / header-protection keys / wifi psk / telegram bot token.
+#
+# v1.0
+#
+# Usage:
+#   awg-report            - create archive, print its path
+#   awg-report --quiet    - print only the archive path (for LuCI rpcd)
+
+VERSION=1.0
+
+QUIET=0
+[ "$1" = "--quiet" ] && QUIET=1
+
+say() { [ "$QUIET" = 1 ] || echo "$@"; }
+
+STAMP=$(date +%Y%m%d-%H%M%S)
+OUTDIR=/tmp/awg-report.$$
+TAR=/tmp/awg-report-$STAMP.tar.gz
+WWWDIR=/www/r
+DLNAME=awg-report-$STAMP-$(head -c 8 /dev/urandom | hexdump -e '16/1 "%02x"' 2>/dev/null || echo "$$").tgz
+
+mkdir -p "$OUTDIR"
+
+# cap <file> <description> <command...>
+cap() {
+	f=$1; shift
+	desc=$1; shift
+	{
+		echo "== $desc"
+		echo "== epoch=$(date +%s) utc=$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+		"$@" 2>&1 || echo "[command failed: rc=$?]"
+	} >"$OUTDIR/$f"
+}
+
+# capsh <file> <description> <shell pipeline>
+capsh() {
+	f=$1; shift
+	desc=$1; shift
+	{
+		echo "== $desc"
+		echo "== epoch=$(date +%s) utc=$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+		sh -c "$*" 2>&1 || echo "[command failed: rc=$?]"
+	} >"$OUTDIR/$f"
+}
+
+say "* collecting into $OUTDIR"
+
+# ---- identity / platform -------------------------------------------------
+capsh 01-meta.txt "host identity" \
+	"hostname; uname -a; cat /etc/openwrt_release 2>/dev/null; cat /proc/device-tree/model 2>/dev/null; echo; cat /proc/sys/kernel/random/boot_id; echo 'uptime: '\$(cut -d' ' -f1 /proc/uptime)s"
+
+capsh 02-load-mem.txt "load and memory" \
+	"cat /proc/loadavg; free; echo '--- top mem ---'; ps w 2>/dev/null | head -3; top -bn1 2>/dev/null | head -25"
+
+capsh 03-disk.txt "filesystems" \
+	"df -h; echo '--- overlay ---'; mount | grep -E 'overlay|squashfs'"
+
+capsh 04-thermal.txt "Raspberry Pi thermal/under-voltage" \
+	'for z in /sys/class/thermal/thermal_zone*/temp; do [ -f "$z" ] && echo "$z: $(cat "$z") mC"; done; command -v vcgencmd >/dev/null && { vcgencmd get_throttled; vcgencmd measure_volts core 2>/dev/null; } || echo "vcgencmd not installed"; cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null; cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq 2>/dev/null'
+
+# ---- networking (kernel truth) --------------------------------------------
+cap ip-link.txt "ip -br link" ip -br link
+cap ip-addr.txt "ip -br addr" ip -br addr
+capsh 05-routes.txt "routes (both tables)" \
+	"ip route show table all; echo '--- v6 ---'; ip -6 route show default"
+cap ip-neigh.txt "ip neigh (arp/ndp)" ip neigh show
+capsh 06-dns.txt "resolvers" \
+	"for f in /etc/resolv.conf /tmp/resolv.conf.d/current /tmp/resolv.conf; do [ -f \"\$f\" ] && { echo \"--- \$f\"; cat \"\$f\"; }; done"
+
+capsh 07-net-stats.txt "per-interface traffic + drops" \
+	'for d in /sys/class/net/*; do n=$(basename "$d"); [ "$n" = lo ] && continue; printf "%-12s rx=%-14s tx=%-14s rxdrop=%-8s txdrop=%-8s rxerr=%s txerr=%s\n" "$n" "$(cat $d/statistics/rx_bytes)" "$(cat $d/statistics/tx_bytes)" "$(cat $d/statistics/rx_dropped)" "$(cat $d/statistics/tx_dropped)" "$(cat $d/statistics/rx_errors)" "$(cat $d/statistics/tx_errors)"; done'
+
+# ---- modem / USB -----------------------------------------------------------
+capsh 08-usb.txt "USB devices + dmesg usb history" \
+	"lsusb 2>/dev/null; echo '--- dmesg usb/tty/qmi/option ---'; dmesg | grep -iE 'usb|tty|qmi|option|cdc' | tail -80"
+cap dmesg-full.txt "full kernel ring" dmesg
+
+# ---- logs ------------------------------------------------------------------
+cap logread-full.txt "full syslog ring" logread
+capsh 10-logread-key.txt "syslog: netifd/dhcp/wifi/oom/crash/auth" \
+	"logread | grep -iE 'netifd|udhcpc|odhcp|hostapd|watchdog|oom|out of memory|segfault|killed process|Failed password|dropbear' | tail -300"
+
+# ---- watchdog durable state -------------------------------------------------
+capsh 11-watchdog.txt "awg-watchdog state + history (flash survives reboots)" \
+	'echo "binary: $(awg-watchdog --version 2>/dev/null || grep -m1 VERSION= /usr/bin/awg-watchdog)"; ls -la /etc/awg-watchdog.* /tmp/awg-watchdog* 2>/dev/null; for f in /etc/awg-watchdog.laststate /etc/awg-watchdog.lastincident /etc/awg-watchdog.reboots /etc/awg-watchdog.events /etc/awg-watchdog.bootstate /tmp/awg-watchdog.log; do [ -f "$f" ] && { echo "===== $f ====="; cat "$f"; }; done; echo "===== /etc/awg-watchdog.conf ====="; cat /etc/awg-watchdog.conf 2>/dev/null'
+
+# ---- wireguard runtime -------------------------------------------------------
+capsh 12-wireguard.txt "amneziawg runtime state" \
+	"command -v awg >/dev/null && { awg show 2>&1; echo; awg show all 2>&1 | head -100; } || echo 'awg tool missing'; ls /sys/module/amneziawg/parameters 2>/dev/null | head; [ -e /sys/module/amneziawg ] && echo 'kernel module: loaded' || echo 'kernel module: NOT loaded'"
+
+# ---- configuration (redacted) -----------------------------------------------
+capsh 13-uci.txt "uci network/firewall/wireless (redacted)" \
+	"uci show network 2>/dev/null; echo '--- wireless ---'; uci show wireless 2>/dev/null; echo '--- firewall (head) ---'; uci show firewall 2>/dev/null | head -60"
+
+capsh 14-services.txt "processes / services / cron" \
+	"ps www 2>/dev/null | head -60; echo '--- enabled services ---'; ls /etc/rc.d/ 2>/dev/null; echo '--- crontabs ---'; cat /etc/crontabs/root 2>/dev/null; echo '--- procd ---'; ubus call service list '{\"name\":\"awg-watchdog\"}' 2>/dev/null | head -20"
+
+cap packages.txt "installed packages (apk/opkg)" \
+	sh -c "apk info -v 2>/dev/null || opkg list-installed 2>/dev/null || echo 'no pkg manager'"
+
+capsh 16-wifi.txt "wifi state" \
+	"iw dev 2>/dev/null; iw info 2>/dev/null | head -15; command -v wpa_cli >/dev/null && wpa_cli -i any status 2>/dev/null | head -20"
+
+capsh 17-netfilter.txt "firewall runtime + conntrack" \
+	"cat /proc/sys/net/netfilter/nf_conntrack_count /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null; nft list ruleset 2>/dev/null | wc -l; echo '(ruleset line count above; full dump omitted by design)'"
+
+capsh 18-ntp.txt "time sync (log timestamps validity)" \
+	"ntpd -p 2>/dev/null; logread | grep -iE 'ntpd|chrony' | tail -20; echo '---'; date; date -u"
+
+capsh 19-dhcp.txt "dhcp leases" \
+	"cat /tmp/dhcp.leases 2>/dev/null; cat /tmp/odhcpd.leases 2>/dev/null; ls /tmp/*.leases 2>/dev/null"
+
+capsh 20-controlplane.txt "netifd control plane health" \
+	"ubus list | grep -c network.interface; ubus call network.interface dump 2>/dev/null | head -c 200; echo; ubus call network.interface awg1 status 2>&1 | head -2"
+
+# ---- redact secrets (never leave the device) ---------------------------------
+sed -i -E '
+	s/(private_key|preshared_key|awg_i[1-5]|awg_header_protection_key|key)[=\x27" ]+[A-Za-z0-9+/=]{20,}/\1=[REDACTED]/g
+	s/<b 0x[0-9a-fA-F]{32,}>/<b [REDACTED-decoy]>/g
+	s#[0-9]{6,12}:[A-Za-z0-9_-]{30,}#[REDACTED-bot-token>#g
+' "$OUTDIR"/*.txt 2>/dev/null
+
+# ---- manifest + pack ----------------------------------------------------------
+{
+	echo "awg-report v$VERSION on $(hostname) epoch=$(date +%s) utc=$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+	echo "note: secret material (private/preshared keys, decoys, wifi psk, bot tokens) is REDACTED"
+	echo "note: sections carry their capture epoch; correlate via epoch, not line order"
+	echo "--- files ---"
+	ls -la "$OUTDIR"
+} >"$OUTDIR/00-MANIFEST.txt"
+
+tar -czf "$TAR" -C /tmp "$(basename "$OUTDIR")" 2>/dev/null
+RC=$?
+rm -rf "$OUTDIR"
+[ "$RC" != 0 ] && { say "ERROR: tar failed rc=$RC"; exit $RC; }
+
+# stage for browser download (token in name, auto-pruned >1h)
+mkdir -p "$WWWDIR" 2>/dev/null && {
+	find "$WWWDIR" -name 'awg-report-*.tgz' -mmin +60 -delete 2>/dev/null
+	cp "$TAR" "$WWWDIR/$DLNAME" 2>/dev/null && DL="/r/$DLNAME"
+}
+
+say "archive: $TAR"
+[ -n "$DL" ] && say "download: http://<router-ip>$DL"
+# last line = machine-readable: path + optional web path
+echo "$TAR${DL:+ $DL}"
