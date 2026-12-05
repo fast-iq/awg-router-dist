@@ -225,7 +225,11 @@ def validate_owfeed(root):
               bool(re.match(r"^\d+(\.\d+)*-r\d+$", ver)), ver)
         files = e.get("files", "")
         d = os.path.normpath(os.path.join(ROOT, files))
-        check(f"owfeed {e['name']}: files dir exists", os.path.isdir(d), d)
+        if files.startswith("./pkgroot") and not os.path.isdir(d):
+            print(f"SKIP owfeed {e['name']}: files dir (pkgroot not assembled yet; "
+                  "checked in the --pkgroot gate)")
+        else:
+            check(f"owfeed {e['name']}: files dir exists", os.path.isdir(d), d)
         if "post-install" in e:
             s = os.path.normpath(os.path.join(ROOT, e["post-install"]))
             check(f"owfeed {e['name']}: post-install exists", os.path.isfile(s), s)
