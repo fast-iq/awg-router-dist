@@ -20,6 +20,40 @@ chmod +x /usr/bin/awg-watchdog /etc/init.d/awg-watchdog
 /etc/init.d/awg-watchdog enable
 /etc/init.d/awg-watchdog start
 
+echo "* LuCI amneziawg proto package (picked for this router's OpenWrt)"
+APKBASE=https://github.com/fast-iq/awg-openwrt-luci/releases/download/apk-latest
+RW=""
+[ -r /etc/os-release ] && RW=$(grep -m1 '^VERSION_ID=' /etc/os-release | cut -d'"' -f2)
+case "$RW" in
+	*[0-9]*) : ;;
+	*) [ -r /etc/openwrt_release ] && RW=$(grep -m1 '^DISTRIB_RELEASE=' /etc/openwrt_release | cut -d'"' -f2) ;;
+esac
+echo "  router OpenWrt: ${RW:-unknown}"
+FILES=$(wget -qO- "$APKBASE/FILES.txt" 2>/dev/null)
+PICK=""
+if [ -n "$FILES" ]; then
+	PICK=$(echo "$FILES" | cut -d' ' -f1 | sort -uVr | while read -r v; do
+		if [ "$(printf '%s\n%s\n' "$v" "$RW" | sort -V | head -1)" = "$v" ]; then
+			echo "$v"
+			break
+		fi
+	done | head -1)
+fi
+if [ -z "$FILES" ]; then
+	echo "  WARN: cannot fetch FILES.txt - install the apk manually"
+elif [ -z "$PICK" ]; then
+	echo "  WARN: no package build for OpenWrt $RW (router older than our oldest build)"
+else
+	echo "  using packages built for OpenWrt $PICK"
+	echo "$FILES" | grep "^$PICK " | cut -d' ' -f2 > /tmp/awg-apk-list
+	while read -r f; do
+		wget -qO "/tmp/$f" "$APKBASE/$f"
+	done < /tmp/awg-apk-list
+	apk add --allow-untrusted --force-overwrite \
+		/tmp/luci-proto-amneziawg-*.apk /tmp/luci-i18n-amneziawg-*.apk /tmp/luci-lib-uqr-*.apk
+	rm -f /tmp/luci-proto-amneziawg-*.apk /tmp/luci-i18n-amneziawg-*.apk /tmp/luci-lib-uqr-*.apk
+fi
+
 echo "* LuCI amneziawg (QR v30 + status speedup)"
 wget -qO /www/luci-static/resources/protocol/amneziawg.js "$D/luci/amneziawg.js"
 wget -qO /usr/share/rpcd/ucode/luci.amneziawg             "$D/luci/luci.amneziawg"
