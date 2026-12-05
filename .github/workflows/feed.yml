@@ -23,10 +23,29 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: best-effort ucode install (for module syntax + runtime tests)
+        run: sudo apt-get update -q && sudo apt-get install -y -q ucode || echo "no ucode package; module tests will self-skip"
+
+      - name: static + cross-file gates
+        run: python3 scripts/feedtest.py --require-bump
+        env:
+          AWG_DIFF_RANGE: ${{ github.event.before != '' && format('{0}..{1}', github.event.before, github.sha) || 'HEAD~1..HEAD' }}
+
+      - name: rpcd ucode module runtime harness
+        run: python3 tests/ucode_module.py
+
+      - name: watchdog state-machine shell harness
+        run: python3 tests/watchdog_shell.py
 
       - uses: owfeed/owfeed/setup@v0.5.9
 
       - run: ./assemble.sh
+
+      - name: pkgroot gates (menu view files, conffiles present)
+        run: python3 scripts/feedtest.py --pkgroot pkgroot
 
       - run: owfeed lock --update
 
@@ -49,3 +68,13 @@ jobs:
           path: out
 
       - uses: actions/deploy-pages@v4
+
+      - name: verify published feed is live and matches this build
+        run: |
+          ok=""
+          for i in $(seq 1 18); do
+            sleep 10
+            if curl -sf https://fast-iq.github.io/awg-router-dist/releases/25.12/aarch64_generic/index.json >/dev/null; then ok=1; break; fi
+          done
+          [ -n "$ok" ] || { echo "feed did not appear on Pages within 3 min"; exit 1; }
+          python3 scripts/feedtest.py --live

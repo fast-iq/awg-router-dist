@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""Harness: run luci.awgwatchdog module logic against fixture files.
+
+The module text (paths substituted to fixtures, final `return {...}`
+converted to a local binding) is appended to a driver script and executed
+with the host ucode build.
+"""
+import os, subprocess, sys, tempfile
+
+import shutil
+UCODE = (os.environ.get('UCODE') or shutil.which('ucode')
+         or os.path.expanduser('~/.hermes/cache/scratch/forks/ucode/build/ucode'))
+SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                   'luci', 'luci.awgwatchdog')
+if not os.path.isfile(UCODE):
+    print('SKIP: no ucode binary (set $UCODE)')
+    raise SystemExit(0)
+
+ws = tempfile.mkdtemp(prefix='wdluci-')
+
+def fix(name, content=None):
+    p = os.path.join(ws, name)
+    if content is not None:
+        with open(p, 'w') as f:
+            f.write(content)
+    return p
+
+pause = fix('pause')
+fix('watchdog', 'VERSION=4.0\n')
+fix('bootstate', 'running\n')
+fix('log', '\n'.join(f'{1700000000 + i} STATE line{i}' for i in range(100)))
+fix('laststate', 'old line\n')
+fix('rtt', '\n'.join(f'{1700000000 + i * 60},{20 + i % 5},n/a,n/a,csq={18 + i % 3}'
+                     for i in range(1441)))
+
+src = open(SRC).read()
+paths = {
+    "'/usr/bin/awg-watchdog'": fix('watchdog'),
+    "'/tmp/awg-watchdog.pause'": pause,
+    "'/etc/awg-watchdog.bootstate'": fix('bootstate'),
+    "'/tmp/awg-watchdog.log'": fix('log'),
+    "'/etc/awg-watchdog.laststate'": fix('laststate'),
+    "'/etc/awg-watchdog.lastincident'": '/nonexistent-a',
+    "'/etc/awg-watchdog.reboots'": '/nonexistent-b',
+    "'/etc/awg-watchdog.events'": '/nonexistent-c',
+    "'/tmp/awg-watchdog.rtt'": fix('rtt'),
+}
+for a, b in paths.items():
+    assert a in src, a
+    src = src.replace(a, f"'{b}'")
+
+# shell-side pause paths (inside popen strings) must hit the fixture too
+src = src.replace("'touch /tmp/awg-watchdog.pause'", f"'touch {pause}'")
+src = src.replace("'rm -f /tmp/awg-watchdog.pause'", f"'rm -f {pause}'")
+
+# conf + discovery commands -> fixtures/stubs
+conf = fix('conf', 'TUNNEL_IF="awg1"\nWAN_IF="wwan"\nDIGEST_HOUR="12"\n')
+src = src.replace("const CONF_PATH = '/etc/awg-watchdog.conf';",
+                  f"const CONF_PATH = '{conf}';")
+src = src.replace("const TUNNELS_CMD = 'ubus call network.interface dump 2>/dev/null | jsonfilter -e \\'@.interface[@.proto=\"amneziawg\"].interface\\' 2>/dev/null';",
+                  "const TUNNELS_CMD = 'echo awg1; echo awg2';")
+src = src.replace("const WANDEV_CMD = 'ip route show default 2>/dev/null | awk \\'$1==\"default\"{print $5; exit}\\'';",
+                  "const WANDEV_CMD = 'echo eth1';")
+src = src.replace("const WANMAP_CMD = 'ubus call network.interface dump 2>/dev/null | jsonfilter -e \\'@.interface[@.l3_device=\"DEV\"].interface\\' 2>/dev/null';",
+                  "const WANMAP_CMD = 'echo wwan';")
+src = src.replace("sh('/etc/init.d/awg-watchdog restart >/dev/null 2>&1 &');",
+                  "sh('echo restarted >> " + os.path.join(ws, 'restart.log') + "');")
+
+marker = "return { 'luci.awgwatchdog': methods };"
+assert marker in src
+src = src.replace(marker, "let MOD = { 'luci.awgwatchdog': methods };")
+
+drive = r'''
+let o = MOD['luci.awgwatchdog'];
+let st = o.get_status();
+print('app=' + st.app + '\n');
+print('version=' + st.version + '\n');
+print('paused=' + st.paused + '\n');
+print('ring_lines=' + length(split(st.ring, '\n')) + '\n');
+print('incident=' + st.incident + '\n');
+print('reboots=' + st.reboots + '\n');
+let r = o.get_rtt();
+let rows = split(trim(r.data), '\n');
+print('rtt_rows=' + length(rows) + '\n');
+print('rtt_last=' + rows[length(rows) - 1] + '\n');
+let p = o.set_pause({ pause: true });
+print('pause_set=' + p.paused + '\n');
+let p2 = o.set_pause({ pause: false });
+print('pause_clr=' + p2.paused + '\n');
+let gc = o.get_config();
+print('cfg_tunnel=' + gc.config.tunnel + '\n');
+print('cfg_interval=' + gc.config.interval + '\n');
+print('det_tunnels=' + join(",", gc.detect.tunnels) + '\n');
+print('det_wan=' + join(",", gc.detect.wans) + '\n');
+print('det_wandev=' + gc.detect.wan_dev + '\n');
+let bad = o.set_config({ interval: 'x999' });
+print('bad_ok=' + bad.ok + '\n');
+let good = o.set_config({ tunnel: 'wg0', interval: '30' });
+print('good_ok=' + good.ok + '\n');
+let gc2 = o.get_config();
+print('cfg2_tunnel=' + gc2.config.tunnel + '\n');
+print('cfg2_interval=' + gc2.config.interval + '\n');
+print('cfg2_digest=' + gc2.config.digest_hour + '\n');
+let inj = o.set_config({ tunnel: 'a;reboot' });
+print('inj_ok=' + inj.ok + '\n');
+'''
+
+prog = os.path.join(ws, 'prog.uc')
+open(prog, 'w').write(src + drive)
+
+MODDIR = '/usr/lib/ucode' if os.path.isdir('/usr/lib/ucode') else os.path.dirname(UCODE)
+r = subprocess.run([UCODE, '-L', MODDIR, prog],
+                   capture_output=True, text=True, timeout=30)
+print(r.stdout)
+if r.returncode:
+    print('STDERR:', r.stderr)
+    sys.exit(1)
+
+out = r.stdout
+assert 'version=4.0' in out
+assert 'paused=false' in out
+assert 'ring_lines=80' in out
+assert 'incident=null' in out
+assert 'reboots=null' in out
+assert 'rtt_rows=1440' in out, 'ring tail trimmed to 1440'
+assert 'rtt_last=1700000000' not in out          # head dropped
+assert 'pause_set=true' in out
+assert 'pause_clr=false' in out
+assert 'app=4.0-r1' in out
+assert 'cfg_tunnel=awg1' in out
+assert 'cfg_interval=null' in out
+assert 'det_tunnels=awg1,awg2' in out
+assert 'det_wan=wwan' in out
+assert 'det_wandev=eth1' in out
+assert 'bad_ok=false' in out
+assert 'good_ok=true' in out
+assert 'cfg2_tunnel=wg0' in out
+assert 'cfg2_interval=30' in out
+assert 'cfg2_digest=12' in out, 'untouched keys survive rewrite'
+assert 'inj_ok=false' in out
+print('ALL UCODE MODULE CHECKS PASS')

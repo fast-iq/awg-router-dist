@@ -97,6 +97,17 @@ you are trusting this repository, review the scripts, they are all plain sh/JS.
 
 ---
 
+## Development gates (CI runs all of these)
+
+`python3 scripts/feedtest.py [--pkgroot DIR] [--require-bump|--live]` — LuCI
+menu.d/rpcd acl.d JSON schema (unknown action keys = broken route, exactly
+the `/view/.js` 404 we hit), JS↔ACL↔ucode method cross-references, view JS
+file existence, shell/JS/ucode syntax, conffile presence, per-package version
+bump enforcement vs the published feed, and post-publish live verification.
+Runtime harnesses: `tests/ucode_module.py` (rpcd module vs fixtures, needs
+ucode), `tests/watchdog_shell.py` (full watchdog state machine B1–B6).
+A push that breaks any gate never reaches the feed.
+
 # awg-router — набор AmneziaWG для роутера на OpenWrt
 
 Компоненты для роутера-**клиента AmneziaWG** (RPi4 и подобное), который должен
@@ -175,3 +186,5 @@ wget -qO- https://raw.githubusercontent.com/fast-iq/awg-router-dist/main/git-mod
 
 Пакеты **не подписаны** (`--allow-untrusted` обязателен) — вы доверяете этому
 репозиторию; все скрипты — простой sh/JS, проверяйте перед установкой.
+
+## Контроль качества (CI прогоняет всё)
