@@ -1,0 +1,62 @@
+# yaml-language-server: $schema=https://owfeed.org/schema/v1.json
+# Signed apk feed for the AWG router toolkit, published to GitHub Pages by
+# .github/workflows/feed.yml (owfeed build/sign/index). Packages are assembled
+# from the repo files by assemble.sh into pkgroot/.
+version: 1
+
+feed:
+  name: awg
+  url: https://fast-iq.github.io/awg-router-dist
+  title: AmneziaWG router toolkit
+  maintainer: "fast-iq <https://github.com/fast-iq>"
+  homepage: https://github.com/fast-iq/awg-router-dist
+  license: MIT
+
+publish:
+  - target: github-pages
+
+packages:
+  - name: awg-watchdog
+    build: mkpkg
+    arch: noarch
+    version: 4.0.1-r1
+    files: ./pkgroot/awg-watchdog
+    description: "AmneziaWG link watchdog: ICMP/URL/TCP/WAN/signal probes, RTT ring, staged recovery (tunnel->WAN->reboot), SAFE MODE, offline event queue, daily digest, self-delivered forensic report to an awg-easy panel. Ships awg-report and awg-notify-file."
+    scripts:
+      post-install: ./scripts/watchdog-post-install.sh
+    conffiles:
+      - /etc/awg-watchdog.conf
+
+  - name: luci-app-awg-watchdog
+    build: mkpkg
+    arch: noarch
+    version: 4.0.1-r1
+    files: ./pkgroot/luci-app-awg-watchdog
+    description: "LuCI page Status -> AWG Watchdog: history, 24h RTT chart, recovery buttons, settings form with auto-detected interfaces (typed values win)."
+    depends: [awg-watchdog]
+    scripts:
+      post-install: ./scripts/luci-post-install.sh
+
+  - name: luci-lib-uqr
+    build: mkpkg
+    arch: noarch
+    version: 0.261204.24951-r1
+    files: ./vendor/luci-lib-uqr
+    description: "uQR - micro QR SVG generator JS library for LuCI."
+
+  - name: luci-proto-amneziawg
+    build: mkpkg
+    arch: noarch
+    version: 3.1.1-r2
+    files: ./pkgroot/luci-proto-amneziawg
+    description: "LuCI protocol support for AmneziaWG tunnels, incl. peer-config QR export up to protocol v30 (our fork: faster status page, compact QR decoys)."
+    depends: [luci-base, luci-lib-uqr]
+
+  - name: luci-i18n-amneziawg-ru
+    build: mkpkg
+    arch: noarch
+    version: 0.261204.38935-r1
+    files: ./vendor/luci-i18n-amneziawg-ru
+    description: "Russian translations for luci-proto-amneziawg."
+    depends: [luci-proto-amneziawg]
+    install-if: [luci-proto-amneziawg]

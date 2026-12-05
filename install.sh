@@ -1,11 +1,45 @@
 #!/bin/sh
-# One-shot installer for the RPi4 OpenWrt router (chat-paste friendly):
+# One-shot installer for OpenWrt routers running the AmneziaWG client (chat-paste friendly):
 #   wget -qO- https://raw.githubusercontent.com/fast-iq/awg-router-dist/main/install.sh | sh
-# Installs awg-watchdog and hot-copies the updated LuCI AmneziaWG files
-# (QR <= v30 + faster status). Backs up replaced files first.
+# Tier 1 (OpenWrt 25.12.x): subscribe to the signed apk feed and `apk add` by name -
+#   future updates are then just `apk update && apk upgrade`.
+# Tier 2 (anything else / feed unreachable): hot-copy files from this repo and grab
+#   the .apk built for (or below) this router's OpenWrt version.
+# Neither tier restarts the network unless the LuCI control plane actually broke.
 
 set -e
 D=https://raw.githubusercontent.com/fast-iq/awg-router-dist/main
+FEED=https://fast-iq.github.io/awg-router-dist
+
+MODE=feed
+if ! command -v apk >/dev/null 2>&1; then
+	MODE=legacy
+elif [ -r /etc/openwrt_release ]; then
+	. /etc/openwrt_release
+	LINE=$(echo "${DISTRIB_RELEASE:-}" | cut -d. -f1,2)
+	[ "$LINE" = "25.12" ] || MODE=legacy
+else
+	MODE=legacy
+fi
+
+if [ "$MODE" = feed ]; then
+	echo "* subscribing to the signed apk feed (OpenWrt 25.12)"
+	apk add ca-bundle libustream-mbedtls >/dev/null 2>&1 || true
+	if wget -qO /etc/apk/keys/awg.pem $FEED/awg.pem; then
+		ARCH=$(cat /etc/apk/arch 2>/dev/null || echo unknown)
+		echo "$FEED/releases/25.12/$ARCH/packages.adb" > /etc/apk/repositories.d/awg.list
+		mkdir -p /lib/upgrade/keep.d
+		printf '%s\n' /etc/apk/keys/awg.pem /etc/apk/repositories.d/awg.list > /lib/upgrade/keep.d/awg
+		if apk update && apk add awg-watchdog luci-app-awg-watchdog luci-proto-amneziawg luci-i18n-amneziawg-ru; then
+			echo "DONE via signed feed."
+			echo "Future updates:  apk update && apk upgrade"
+			echo "LuCI: Status -> AWG Watchdog (hard-refresh Ctrl+F5)."
+			exit 0
+		fi
+	fi
+	echo "* feed path failed, falling back to hot-copy install"
+	MODE=legacy
+fi
 
 echo "* backing up files we replace"
 cp -a /www/luci-static/resources/protocol/amneziawg.js \
@@ -20,7 +54,7 @@ chmod +x /usr/bin/awg-watchdog /etc/init.d/awg-watchdog
 /etc/init.d/awg-watchdog enable
 /etc/init.d/awg-watchdog start
 
-echo "* LuCI amneziawg proto package (picked for this router's OpenWrt)"
+echo "* amneziawg LuCI proto package (picked for this router's OpenWrt)"
 APKBASE=https://github.com/fast-iq/amnezia-openwrt-luci/releases/download/apk-latest
 RW=""
 [ -r /etc/os-release ] && RW=$(grep -m1 '^VERSION_ID=' /etc/os-release | cut -d'"' -f2)

@@ -17,23 +17,34 @@ that must survive bad cellular links and unattended reboots:
 wget -qO- https://raw.githubusercontent.com/fast-iq/awg-router-dist/main/install.sh | sh
 ```
 
-Safe to re-run — it updates everything in place and does **not** restart the
-network unless the LuCI control plane actually broke. Re-run it after every
-release to update.
+On **OpenWrt 25.12** this subscribes the router to our **signed apk feed**
+(GitHub Pages, `apk` trust key) and installs `awg-watchdog`,
+`luci-app-awg-watchdog`, `luci-proto-amneziawg` + Russian translations by
+package name. From then on, **updates are native**:
+
+```sh
+apk update && apk upgrade     # or per-package: apk fix awg-watchdog
+```
+
+`/etc/awg-watchdog.conf` is a conffile — your edits survive upgrades. The key
+and repo entries are kept across sysupgrade via `/lib/upgrade/keep.d/awg`.
+On any other OpenWrt the installer automatically falls back to hot-copying
+files from this repo (no feed needed). Re-run the one-liner any time.
+
+Git enthusiasts instead:
+
+```sh
+wget -qO- https://raw.githubusercontent.com/fast-iq/awg-router-dist/main/git-mode.sh | sh
+# updates later:   awg-update      (git pull + installer)
+```
 
 ## Supported OpenWrt versions
 
-The `.apk` packages are built by CI against the official SDK for each release
-listed in the rolling
-[`apk-latest` release](https://github.com/fast-iq/amnezia-openwrt-luci/releases/tag/apk-latest)
-(currently **25.12.5 / 25.12.6**). `install.sh` reads your router's version and
-picks the **newest build not newer than your router** — so it works on the
-listed release *and any newer OpenWrt*, and refuses to install packages built
-for a *newer* OpenWrt than you run. Older routers: wait for a build matching
-your release or add it via the workflow's `versions` input.
-
-The LuCI files are plain hot-copies (ucode + JS), they work on any recent
-OpenWrt 2x with LuCI.
+Signed feed: **OpenWrt 25.12.x** (any patch version). Fallback hot-copy path:
+any recent OpenWrt 2x with LuCI. The legacy unsigned .apk set (built per
+release against the official SDK) stays downloadable in the rolling
+[`apk-latest` release](https://github.com/fast-iq/awg-openwrt-luci/releases/tag/apk-latest);
+new release lines are added to the feed by bumping `owfeed lock --update`.
 
 ## Configuration
 
@@ -113,19 +124,34 @@ you are trusting this repository, review the scripts, they are all plain sh/JS.
 wget -qO- https://raw.githubusercontent.com/fast-iq/awg-router-dist/main/install.sh | sh
 ```
 
-Повторный запуск безопасен: обновляет всё на месте и **не** перезапускает сеть,
-если контрольный план LuCI жив. После каждого релиза — просто перезапустите
-установщик.
+На **OpenWrt 25.12** роутер подписывается на нашу **подписанную apk-ленту**
+(GitHub Pages, ключ доверия apk) и ставит `awg-watchdog`,
+`luci-app-awg-watchdog`, `luci-proto-amneziawg` с русскими переводами по
+именам пакетов. Дальше обновления — **штатными средствами**:
+
+```sh
+apk update && apk upgrade     # или точечно: apk fix awg-watchdog
+```
+
+`/etc/awg-watchdog.conf` — conffile: ваши правки при апгрейде сохраняются.
+Ключ и адрес ленты переживают sysupgrade (`/lib/upgrade/keep.d/awg`).
+На других версиях OpenWrt установщик сам откатывается на hot-copy файлов из
+этого репозитория (лента не нужна). One-liner можно перезапускать.
+
+Любителям git:
+
+```sh
+wget -qO- https://raw.githubusercontent.com/fast-iq/awg-router-dist/main/git-mode.sh | sh
+# обновления потом просто:   awg-update
+```
 
 ## Поддерживаемые версии OpenWrt
 
-`.apk` собираются CI на официальном SDK для релизов из «плавающего»
-[релиза `apk-latest`](https://github.com/fast-iq/amnezia-openwrt-luci/releases/tag/apk-latest)
-(сейчас **25.12.5 / 25.12.6**). `install.sh` определяет версию роутера и берёт
-**самую свежую сборку не новее вашей** — то есть работает на указанном релизе
-*и любой более новой OpenWrt*, а на *более старую* роутер-версию ставить
-откажется. Файлы LuCI — обычные hot-copy (ucode + JS), работают на любой
-свежей OpenWrt 2x с LuCI.
+Подписанная лента: **OpenWrt 25.12.x** (любой патч). Запасной путь hot-copy:
+любая свежая OpenWrt 2x с LuCI. Прежний набор неподписанных .apk (сборки под
+каждый релиз на официальном SDK) остаётся в «плавающем» релизе
+[`apk-latest`](https://github.com/fast-iq/amnezia-openwrt-luci/releases/tag/apk-latest);
+новые ветки OpenWrt добавляются в ленту через `owfeed lock --update`.
 
 ## Настройка
 

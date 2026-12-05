@@ -1,0 +1,49 @@
+name: publish signed apk feed
+
+# Builds the mkpkg packages (assemble.sh), signs and indexes them with owfeed,
+# and publishes out/ to GitHub Pages. The signing key lives ONLY in repo
+# secrets (OWFEED_SIGN_KEY); the public key is published inside out/ (awg.pem)
+# and delivered to routers by subscribe instructions in the README.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  feed:
+    environment:
+      name: github-pages
+      url: https://fast-iq.github.io/awg-router-dist/
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: owfeed/owfeed/setup@v0.5.9
+
+      - run: ./assemble.sh
+
+      - run: owfeed lock --update
+
+      - run: owfeed build
+
+      - run: owfeed sign dist
+        env:
+          OWFEED_SIGN_KEY: ${{ secrets.OWFEED_SIGN_KEY }}
+
+      - run: owfeed index
+        env:
+          OWFEED_SIGN_KEY: ${{ secrets.OWFEED_SIGN_KEY }}
+
+      - run: owfeed doctor
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: out
+
+      - uses: actions/deploy-pages@v4
