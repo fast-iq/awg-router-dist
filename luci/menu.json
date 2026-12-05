@@ -4,7 +4,7 @@
 		"order": 95,
 		"action": {
 			"type": "view",
-			"view": "status/awgwatchdog"
+			"path": "status/awgwatchdog"
 		},
 		"depends": {
 			"acl": [ "luci-app-awg-watchdog" ]
