@@ -41,6 +41,8 @@ jobs:
           OWFEED_SIGN_KEY: ${{ secrets.OWFEED_SIGN_KEY }}
 
       - run: owfeed doctor
+        env:
+          OWFEED_SIGN_KEY: ${{ secrets.OWFEED_SIGN_KEY }}
 
       - uses: actions/upload-pages-artifact@v3
         with:
