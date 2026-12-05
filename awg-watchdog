@@ -2,12 +2,20 @@
 # awg-watchdog - escalating recovery for AmneziaWG over flaky 3G uplinks.
 #
 # Every CHECK_INTERVAL seconds:
-#   1. probe the tunnel (ping TUNNEL_TEST_IP via the tunnel device)
-#   2. on failure, probe the uplink bypassing the tunnel (ping WAN_TEST_IP
-#      via the WAN device) and log a diagnosis line
+#   1. probe the tunnel (ping TUNNEL_TEST_IP via the tunnel device; HTTPS
+#      fallback when a carrier blocks ICMP)
+#   2. on failure, probe the uplink (ping WAN_TEST_IP or WAN gateway, TCP
+#      fallback) and log a diagnosis line
 #   3. escalate: restart tunnel iface -> restart WAN iface (plus optional
-#      redial / USB power-cycle hooks) -> reboot (loop-guarded), persisting
-#      state and events to the overlay filesystem.
+#      redial / USB power-cycle hooks) -> reboot (loop-guarded)
+#
+# v4 observability & self-service:
+#   - every cycle appends a CSV sample: epoch,tunnel_rtt,wan_rtt,tcp_ms,signal
+#     to /tmp/awg-watchdog.rtt (ring 1440 = 24h at 60s) - consumed by the
+#     LuCI page and by awg-report;
+#   - on entering a bad STATE, optionally dispatches a forensic report
+#     (awg-notify-file) to the configured transport, throttled;
+#   - daily digest to the notify channel at DIGEST_HOUR (router local time).
 #
 # Durability model (router may be unreachable / hard to reach):
 #   - state transitions and events are mirrored to $STATEDIR (flash) and
@@ -16,10 +24,14 @@
 #     reboot, or UNEXPECTED RESET (hang / power loss);
 #   - REBOOT_LOOP_LIMIT watchdog reboots inside REBOOT_LOOP_WINDOW seconds
 #     switch the service into safe mode (recovery without reboots);
-#   - NOTIFY_CMD, when configured, receives queued events at recovery or on
-#     the next boot (works around a dead uplink at incident time).
+#   - NOTIFY_CMD, when configured, receives events immediately and queued
+#     ones at recovery or on the next boot.
+#
+# DETECTION uses the kernel view only (ip route / ip link / ping). The netifd
+# ubus control plane can serve garbage while the data plane is healthy - ubus
+# is used for ACTIONS (interface up/down) only.
 
-VERSION=3.3
+VERSION=4.0
 
 CONF=/etc/awg-watchdog.conf
 [ -f "$CONF" ] && . "$CONF"
@@ -31,8 +43,18 @@ CONF=/etc/awg-watchdog.conf
 : "${REBOOT_LOOP_LIMIT:=2}" "${REBOOT_LOOP_WINDOW:=86400}"
 : "${WAN_RESTART_CMD:=}" "${MODEM_POWER_CYCLE_CMD:=}" "${NOTIFY_CMD:=}"
 : "${STATEDIR:=/etc}"
+# v4 knobs
+: "${URL_PROBE:=https://www.cloudflare.com/cdn-cgi/trace}"
+: "${TCP_PROBE_IP:=1.1.1.1}" "${TCP_PROBE_PORT:=443}"
+: "${SIGNAL_CMD:=}"
+: "${REPORT_ON_INCIDENT:=1}" "${NOTIFY_FILE:=/usr/bin/awg-notify-file}"
+: "${REPORT_THROTTLE:=1800}"
+: "${DIGEST_HOUR:=12}"
 
 LOGFILE=/tmp/awg-watchdog.log
+: "${RTTFILE:=/tmp/awg-watchdog.rtt}"
+: "${LASTREPORT:=/tmp/awg-watchdog.lastreport}"
+: "${LASTDIGEST:=/tmp/awg-watchdog.lastdigest}"
 INCIDENT=$STATEDIR/awg-watchdog.lastincident
 EVENTS=$STATEDIR/awg-watchdog.events
 BOOTMARK=$STATEDIR/awg-watchdog.bootstate
@@ -70,15 +92,9 @@ persist_state() { # mirror the ring to flash (survives hang/power loss)
 	sync
 }
 
-# DETECTION uses the kernel view only (ip route / ip link / ping). The netifd
-# ubus control plane can serve garbage (e.g. stale registrations after an
-# rpcd restart) while the data plane is perfectly healthy - ubus is used for
-# ACTIONS (interface up/down) only.
-tunnel_up() { # tunnel link exists in the kernel
-	ip link show "$TUNNEL_IF" >/dev/null 2>&1
-}
+tunnel_up() { ip link show "$TUNNEL_IF" >/dev/null 2>&1; }
 
-wan_dev() { # kernel default-route device (the true uplink), empty when none
+wan_dev() {
 	ip route show default 2>/dev/null | awk '$1=="default"{print $5; exit}'
 }
 
@@ -86,14 +102,49 @@ wan_gw() {
 	ip route show default 2>/dev/null | awk '$1=="default"{print $3; exit}'
 }
 
-control_plane_ok() { # netifd must ANSWER, not just the ubus daemon exist
+control_plane_ok() {
 	ubus call network.interface dump 2>/dev/null | grep -q '"interface"'
 }
 
 probe() { # <device> <ip> -> 0 when reachable
 	dev=$1; ip=$2
-	[ -n "$dev" ] || return 2   # interface not up at all
+	[ -n "$dev" ] || return 2
 	ping -c 3 -W 3 -w 10 -I "$dev" "$ip" >/dev/null 2>&1
+}
+
+ping_avg() { # <device> <ip> -> avg RTT ms, "n/a" when unreachable
+	dev=$1; ip=$2
+	[ -n "$dev" ] || { echo n/a; return; }
+	line=$(ping -c 3 -W 3 -w 8 -I "$dev" "$ip" 2>/dev/null | tail -1)
+	avg=$(echo "$line" | awk -F'[/=]' '{for(i=1;i<=NF;i++) if ($i ~ /avg/) {gsub(/ /,"",$(i+1)); print $(i+1); exit}}')
+	[ -n "$avg" ] && echo "$avg" || echo n/a
+}
+
+tcp_probe_ms() { # <ip> <port> -> TCP connect ms, "n/a" when failed/no nc
+	command -v nc >/dev/null || { echo n/a; return; }
+	t0=$(awk '{print $1}' /proc/uptime)
+	nc -z -w 3 "$1" "$2" >/dev/null 2>&1 || { echo n/a; return; }
+	t1=$(awk '{print $1}' /proc/uptime)
+	awk -v a="$t0" -v b="$t1" 'BEGIN{printf "%d", (b-a)*1000}'
+}
+
+signal_read() { # modem signal, via SIGNAL_CMD or AT probe fallback
+	if [ -n "$SIGNAL_CMD" ]; then
+		sh -c "$SIGNAL_CMD" 2>/dev/null | head -1
+		return
+	fi
+	for p in /dev/ttyUSB1 /dev/ttyUSB2 /dev/ttyUSB3; do
+		[ -c "$p" ] || continue
+		stty -F "$p" 115200 raw -echo >/dev/null 2>&1 || continue
+		printf 'AT+CSQ\r' >"$p" 2>/dev/null
+		csq=$(timeout 3 grep -m1 -oE 'CSQ: [0-9]+' "$p" 2>/dev/null | awk '{print $2}')
+		[ -n "$csq" ] && { echo "csq=$csq"; return; }
+	done
+	echo n/a
+}
+
+url_probe() { # tunnel/WAN path truth beyond ICMP
+	wget -q -T 6 -O /dev/null "$URL_PROBE" 2>/dev/null
 }
 
 restart_iface() { # <netifd iface>
@@ -124,7 +175,42 @@ wan_diag() {
 	echo "wan dev=${dev:-none} gw=${gw:-$(wan_gw)}"
 }
 
-recent_reboots() { # watchdog reboots inside the loop window
+dispatch_report() { # <reason> - forensic report to the notify transport
+	[ "$REPORT_ON_INCIDENT" = 1 ] || return 0
+	[ -x "$NOTIFY_FILE" ] || return 0
+	now=$(date +%s)
+	last=$(cat "$LASTREPORT" 2>/dev/null)
+	[ -n "$last" ] && [ $((now - last)) -lt "$REPORT_THROTTLE" ] && return
+	echo "$now" >"$LASTREPORT"
+	log "dispatching forensic report ($1) in background"
+	( "$NOTIFY_FILE" "$1" >>/tmp/awg-watchdog.report.log 2>&1 ) &
+}
+
+daily_digest() { # one message per day at DIGEST_HOUR (router local time)
+	d=$(date +%F)
+	[ "$(cat "$LASTDIGEST" 2>/dev/null)" = "$d" ] && return
+	[ "$(date +%H)" != "$DIGEST_HOUR" ] && return
+	echo "$d" >"$LASTDIGEST"
+	[ -n "$NOTIFY_CMD" ] || return
+	stats=$(awk -F, -v n="$(date +%s)" '
+		$1 > n-86400 {
+			c++
+			if ($2 != "n/a") { tn++; tsum+=$2; if (tmax==0 || $2>tmax) tmax=$2 }
+			if ($3 != "n/a") { wn++; wsum+=$3; if (wmax==0 || $3>wmax) wmax=$3 }
+			if ($5 ~ /^csq=/) { gsub(/csq=/,"",$5); if (csqmin=="" || $5+0<csqmin) csqmin=$5+0 }
+		}
+		END {
+			printf "samples=%d tunnel_rtt avg/max=%s/%s ms wan_rtt avg/max=%s/%s ms", c, \
+				(tn?int(tsum/tn):"-"), (tn?tmax:"-"), (wn?int(wsum/wn):"-"), (wn?wmax:"-")
+			if (csqmin != "") printf " signal_min_csq=%s", csqmin
+		}' "$RTTFILE" 2>/dev/null)
+	[ -n "$stats" ] || stats="no samples yet (boot: $(cat "$BOOTMARK" 2>/dev/null))"
+	eps=$(grep -c ' STATE ' "$LOGFILE" 2>/dev/null)
+	rbs=$(recent_reboots)
+	notify "awg-watchdog daily digest: $stats episodes_in_ring=$eps wdt_reboots_24h=$rbs state=${state:-unknown}"
+}
+
+recent_reboots() {
 	[ -f "$REBOOTLOG" ] || { echo 0; return; }
 	awk -v n="$(date +%s)" -v w="$REBOOT_LOOP_WINDOW" '$1 > n-w' "$REBOOTLOG" | wc -l
 }
@@ -151,7 +237,7 @@ if [ -f "$BOOTMARK" ]; then
 	esac
 fi
 echo running >"$BOOTMARK"
-log "awg-watchdog v$VERSION started (kernel-view detection)"
+log "awg-watchdog v$VERSION started (kernel-view detection, v4 probes)"
 
 SAFE=0
 rb=$(recent_reboots)
@@ -172,10 +258,26 @@ state=""
 while :; do
 	[ -f "$PAUSE" ] && { sleep "$CHECK_INTERVAL"; continue; }
 
+	daily_digest
+
 	tdev=""
 	tunnel_up && tdev=$TUNNEL_IF
+	wdev=$(wan_dev)
 
-	if probe "$tdev" "$TUNNEL_TEST_IP"; then
+	# --- metrics every cycle (verdict-independent, cheap) ----------------
+	rtt_t=$(ping_avg "$tdev" "$TUNNEL_TEST_IP")
+	rtt_w=$(ping_avg "$wdev" "$WAN_TEST_IP")
+	tcp=$(tcp_probe_ms "$TCP_PROBE_IP" "$TCP_PROBE_PORT")
+	sig=$(signal_read)
+	echo "$(date +%s),$rtt_t,$rtt_w,$tcp,$sig" >>"$RTTFILE"
+	tail -n 1440 "$RTTFILE" >"$RTTFILE.tmp" && mv "$RTTFILE.tmp" "$RTTFILE"
+
+	# --- health verdict ---------------------------------------------------
+	tunnel_ok=0
+	probe "$tdev" "$TUNNEL_TEST_IP" && tunnel_ok=1
+	[ "$tunnel_ok" = 0 ] && [ -n "$tdev" ] && url_probe && tunnel_ok=1
+
+	if [ "$tunnel_ok" = 1 ]; then
 		if [ "$state" != "ok" ]; then
 			log "RECOVERED: tunnel reachable again (after t_fail=$tunnel_fail w_fail=$wan_fail)"
 			state="ok"
@@ -189,22 +291,23 @@ while :; do
 		continue
 	fi
 
-	# tunnel unreachable - classify by probing the uplink bypassing it
-	if probe "$(wan_dev)" "$WAN_TEST_IP"; then
-		wan_ok=1
-		wan_dead=0
-	else
-		wan_ok=0
-	fi
+	# tunnel unreachable - classify by probing the uplink bypassing it.
+	# ping out, ping gateway (always local to the uplink), TCP fallback.
+	wan_ok=0
+	probe "$wdev" "$WAN_TEST_IP" && wan_ok=1
+	[ "$wan_ok" = 0 ] && [ -n "$(wan_gw)" ] && ping -c 2 -W 2 -I "$wdev" "$(wan_gw)" >/dev/null 2>&1 && wan_ok=1
+	[ "$wan_ok" = 0 ] && [ "$tcp" != "n/a" ] && wan_ok=1
+	[ "$wan_ok" = 1 ] && wan_dead=0
 
 	new_state="tunnel-dead"
-	[ "$wan_ok" = "0" ] && new_state="wan-dead"
+	[ "$wan_ok" = 0 ] && new_state="wan-dead"
 
 	if [ "$new_state" != "$state" ]; then
 		log "STATE $new_state: $(tunnel_diag); $(wan_diag)"
 		notify "awg-watchdog: $new_state detected ($(tunnel_diag); $(wan_diag))"
 		persist_state
 		state="$new_state"
+		dispatch_report "$new_state"
 	fi
 
 	if [ "$wan_ok" = 1 ]; then

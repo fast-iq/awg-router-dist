@@ -16,7 +16,7 @@
 #   awg-report            - create archive, print its path
 #   awg-report --quiet    - print only the archive path (for LuCI rpcd)
 
-VERSION=1.0
+VERSION=1.1
 
 QUIET=0
 [ "$1" = "--quiet" ] && QUIET=1
@@ -91,8 +91,11 @@ capsh 10-logread-key.txt "syslog: netifd/dhcp/wifi/oom/crash/auth" \
 	"logread | grep -iE 'netifd|udhcpc|odhcp|hostapd|watchdog|oom|out of memory|segfault|killed process|Failed password|dropbear' | tail -300"
 
 # ---- watchdog durable state -------------------------------------------------
+capsh 11b-rtt-ring.txt "latency/signal CSV ring (epoch,tunnel_rtt,wan_rtt,tcp_ms,signal)" \
+	'tail -n 1500 /tmp/awg-watchdog.rtt 2>/dev/null'
+
 capsh 11-watchdog.txt "awg-watchdog state + history (flash survives reboots)" \
-	'echo "binary: $(awg-watchdog --version 2>/dev/null || grep -m1 VERSION= /usr/bin/awg-watchdog)"; ls -la /etc/awg-watchdog.* /tmp/awg-watchdog* 2>/dev/null; for f in /etc/awg-watchdog.laststate /etc/awg-watchdog.lastincident /etc/awg-watchdog.reboots /etc/awg-watchdog.events /etc/awg-watchdog.bootstate /tmp/awg-watchdog.log; do [ -f "$f" ] && { echo "===== $f ====="; cat "$f"; }; done; echo "===== /etc/awg-watchdog.conf ====="; cat /etc/awg-watchdog.conf 2>/dev/null'
+	'echo "binary: $(awg-watchdog --version 2>/dev/null || grep -m1 VERSION= /usr/bin/awg-watchdog)"; ls -la /etc/awg-watchdog.* /tmp/awg-watchdog* 2>/dev/null; for f in /etc/awg-watchdog.laststate /etc/awg-watchdog.lastincident /etc/awg-watchdog.reboots /etc/awg-watchdog.events /etc/awg-watchdog.bootstate /tmp/awg-watchdog.log /tmp/awg-watchdog.report.log /tmp/awg-watchdog.log.notify; do [ -f "$f" ] && { echo "===== $f ====="; cat "$f"; }; done; echo "===== /etc/awg-watchdog.conf ====="; cat /etc/awg-watchdog.conf 2>/dev/null'
 
 # ---- wireguard runtime -------------------------------------------------------
 capsh 12-wireguard.txt "amneziawg runtime state" \

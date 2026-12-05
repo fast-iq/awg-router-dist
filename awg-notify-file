@@ -1,0 +1,50 @@
+#!/bin/sh
+# awg-notify-file <reason> - build a forensic report and deliver it to the
+# awg-easy panel, which forwards it to Telegram as a document.
+#
+# Config (from /etc/awg-watchdog.conf):
+#   REPORT_URL  https://panel:51821/notify/report
+#   REPORT_KEY  appended as ?key= (shown in awg-easy Admin -> General)
+#
+# Transport: curl if installed, else wget (OpenWrt's wget is uclient-fetch
+# and supports --post-file over https via libustream).
+# Busybox-ash rule: never nest quotes inside $( ) - precompute instead.
+
+CONF=/etc/awg-watchdog.conf
+[ -f "$CONF" ] && . "$CONF"
+
+: "${REPORT_URL:=}" "${REPORT_KEY:=}"
+
+[ -n "$1" ] || set -- incident
+
+[ -n "$REPORT_URL" ] || { echo "REPORT_URL not configured" >&2; exit 1; }
+
+tarfile=$(/usr/bin/awg-report --quiet 2>/dev/null | tail -1)
+[ -f "$tarfile" ] || { echo "report build failed" >&2; exit 1; }
+
+url=$REPORT_URL
+if [ -n "$REPORT_KEY" ]; then
+	case $url in
+		*key=*) ;;
+		*) url="$url?key=$REPORT_KEY" ;;
+	esac
+fi
+
+if command -v curl >/dev/null; then
+	out=$(curl -sS -m 60 --data-binary "@$tarfile" -H 'content-type: application/octet-stream' "$url" 2>&1)
+	rc=$?
+else
+	out=$(wget -q -T 30 -O - --post-file="$tarfile" "$url" 2>&1)
+	rc=$?
+fi
+
+brief=$(printf '%s' "$out" | head -c 200 | tr '\n' ' ')
+
+if [ $rc -eq 0 ]; then
+	echo "delivered: $tarfile -> panel (response: $brief)"
+	exit 0
+fi
+
+echo "delivery failed (rc=$rc): $brief" >&2
+echo "hint: 'apk add curl' enables the curl transport" >&2
+exit 1

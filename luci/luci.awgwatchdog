@@ -40,6 +40,27 @@ function firstLine(startsWith, path) {
 	return null;
 }
 
+function sh(cmd) {
+	let stream = popen(cmd, 'r');
+	stream.read('all');
+	stream.close();
+}
+
+function wanIface() {
+	let s = popen('ip route show default 2>/dev/null | awk \'$1=="default"{print $5; exit}\'');
+	let dev = trim(s.read('all') ?? '');
+	s.close();
+
+	if (dev == '')
+		return null;
+
+	s = popen('ubus call network.interface dump 2>/dev/null | jsonfilter -e \'@.interface[@.l3_device="' + dev + '"].interface\' 2>/dev/null');
+	let name = trim(s.read('all') ?? '');
+	s.close();
+
+	return name != '' ? name : null;
+}
+
 const methods = {
 	get_status: () => {
 		let uptime = readfile('/proc/uptime');
@@ -56,6 +77,9 @@ const methods = {
 			events: readTail('/etc/awg-watchdog.events', 30),
 		};
 	},
+
+	// CSV ring from the watchdog: epoch,tunnel_rtt,wan_rtt,tcp_ms,signal
+	get_rtt: () => ({ data: readTail('/tmp/awg-watchdog.rtt', 1440) }),
 
 	run_report: () => {
 		let stream = popen('/usr/bin/awg-report --quiet 2>&1');
@@ -75,6 +99,32 @@ const methods = {
 			archive: (sep >= 0) ? substr(last, 0, sep) : last,
 			web: (sep >= 0) ? substr(last, sep + 1) : null,
 		};
+	},
+
+	restart_tunnel: () => {
+		let iface = firstLine('TUNNEL_IF=', '/etc/awg-watchdog.conf') ?? 'awg1';
+
+		sh('ubus call network.interface ' + iface + ' down >/dev/null 2>&1; sleep 2; ubus call network.interface ' + iface + ' up >/dev/null 2>&1');
+		return { ok: true, iface: iface };
+	},
+
+	restart_wan: () => {
+		let iface = wanIface();
+
+		if (iface == null)
+			return { ok: false, error: 'default route device not mapped to a netifd interface' };
+
+		sh('ubus call network.interface ' + iface + ' down >/dev/null 2>&1; sleep 2; ubus call network.interface ' + iface + ' up >/dev/null 2>&1');
+		return { ok: true, iface: iface };
+	},
+
+	set_pause: (params) => {
+		if (params != null && params.pause == true)
+			sh('touch /tmp/awg-watchdog.pause');
+		else
+			sh('rm -f /tmp/awg-watchdog.pause');
+
+		return { paused: readfile('/tmp/awg-watchdog.pause') != null };
 	},
 };
 

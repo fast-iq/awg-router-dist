@@ -1,9 +1,14 @@
 {
 	"luci-app-awg-watchdog": {
-		"description": "Grant access to AWG watchdog history and forensic report",
+		"description": "Grant access to AWG watchdog history, forensic report and recovery actions",
 		"read": {
 			"ubus": {
-				"luci.awgwatchdog": [ "get_status", "run_report" ]
+				"luci.awgwatchdog": [ "get_status", "get_rtt", "run_report" ]
+			}
+		},
+		"write": {
+			"ubus": {
+				"luci.awgwatchdog": [ "restart_tunnel", "restart_wan", "set_pause" ]
 			}
 		}
 	}

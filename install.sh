@@ -27,6 +27,8 @@ wget -qO /usr/share/rpcd/ucode/luci.amneziawg             "$D/luci/luci.amneziaw
 echo "* awg-report + LuCI watchdog page"
 wget -qO /usr/bin/awg-report "$D/awg-report"
 chmod +x /usr/bin/awg-report
+wget -qO /usr/bin/awg-notify-file "$D/awg-notify-file"
+chmod +x /usr/bin/awg-notify-file
 mkdir -p /www/r /usr/share/luci/menu.d /usr/share/rpcd/acl.d \
          /usr/share/rpcd/ucode /www/luci-static/resources/view/status
 cp -a /usr/share/rpcd/ucode/luci.awgwatchdog /tmp/luci.awgwatchdog.orig 2>/dev/null || true
