@@ -25,7 +25,7 @@ release to update.
 
 The `.apk` packages are built by CI against the official SDK for each release
 listed in the rolling
-[`apk-latest` release](https://github.com/fast-iq/awg-openwrt-luci/releases/tag/apk-latest)
+[`apk-latest` release](https://github.com/fast-iq/amnezia-openwrt-luci/releases/tag/apk-latest)
 (currently **25.12.5 / 25.12.6**). `install.sh` reads your router's version and
 picks the **newest build not newer than your router** — so it works on the
 listed release *and any newer OpenWrt*, and refuses to install packages built
@@ -65,7 +65,7 @@ Everything lives in `/etc/awg-watchdog.conf`:
   (source: fast-iq/awg-router repo, tests there)
 - `awg-report`, `awg-notify-file` — forensic report + delivery
 - `luci/` — hot-copies: `amneziawg.js` + `luci.amneziawg` (proto package
-  files, source: fast-iq/awg-openwrt-luci) and the watchdog page
+  files, source: fast-iq/amnezia-openwrt-luci) and the watchdog page
   (`awgwatchdog.js`, `luci.awgwatchdog`, `menu.json`, `acl.json`)
 
 ## Uninstall
@@ -120,7 +120,7 @@ wget -qO- https://raw.githubusercontent.com/fast-iq/awg-router-dist/main/install
 ## Поддерживаемые версии OpenWrt
 
 `.apk` собираются CI на официальном SDK для релизов из «плавающего»
-[релиза `apk-latest`](https://github.com/fast-iq/awg-openwrt-luci/releases/tag/apk-latest)
+[релиза `apk-latest`](https://github.com/fast-iq/amnezia-openwrt-luci/releases/tag/apk-latest)
 (сейчас **25.12.5 / 25.12.6**). `install.sh` определяет версию роутера и берёт
 **самую свежую сборку не новее вашей** — то есть работает на указанном релизе
 *и любой более новой OpenWrt*, а на *более старую* роутер-версию ставить

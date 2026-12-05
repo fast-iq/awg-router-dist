@@ -21,7 +21,7 @@ chmod +x /usr/bin/awg-watchdog /etc/init.d/awg-watchdog
 /etc/init.d/awg-watchdog start
 
 echo "* LuCI amneziawg proto package (picked for this router's OpenWrt)"
-APKBASE=https://github.com/fast-iq/awg-openwrt-luci/releases/download/apk-latest
+APKBASE=https://github.com/fast-iq/amnezia-openwrt-luci/releases/download/apk-latest
 RW=""
 [ -r /etc/os-release ] && RW=$(grep -m1 '^VERSION_ID=' /etc/os-release | cut -d'"' -f2)
 case "$RW" in
