@@ -72,37 +72,42 @@ src = src.replace(marker, "let MOD = { 'luci.awgwatchdog': methods };")
 
 drive = r'''
 let o = MOD['luci.awgwatchdog'];
-let st = o.get_status();
+let st = o.get_status.call({});
 print('app=' + st.app + '\n');
 print('version=' + st.version + '\n');
 print('paused=' + st.paused + '\n');
 print('ring_lines=' + length(split(st.ring, '\n')) + '\n');
 print('incident=' + st.incident + '\n');
 print('reboots=' + st.reboots + '\n');
-let r = o.get_rtt();
+let r = o.get_rtt.call({});
 let rows = split(trim(r.data), '\n');
 print('rtt_rows=' + length(rows) + '\n');
 print('rtt_last=' + rows[length(rows) - 1] + '\n');
-let p = o.set_pause({ pause: true });
+let p = o.set_pause.call({ args: { pause: true } });
 print('pause_set=' + p.paused + '\n');
-let p2 = o.set_pause({ pause: false });
+let p2 = o.set_pause.call({ args: { pause: false } });
 print('pause_clr=' + p2.paused + '\n');
-let gc = o.get_config();
+let gc = o.get_config.call({});
 print('cfg_tunnel=' + gc.config.tunnel + '\n');
 print('cfg_interval=' + gc.config.interval + '\n');
 print('det_tunnels=' + join(",", gc.detect.tunnels) + '\n');
 print('det_wan=' + join(",", gc.detect.wans) + '\n');
 print('det_wandev=' + gc.detect.wan_dev + '\n');
-let bad = o.set_config({ interval: 'x999' });
+let bad = o.set_config.call({ args: { interval: 'x999' } });
 print('bad_ok=' + bad.ok + '\n');
-let good = o.set_config({ tunnel: 'wg0', interval: '30' });
+let good = o.set_config.call({ args: { tunnel: 'wg0', interval: '30' } });
 print('good_ok=' + good.ok + '\n');
-let gc2 = o.get_config();
+let gc2 = o.get_config.call({});
 print('cfg2_tunnel=' + gc2.config.tunnel + '\n');
 print('cfg2_interval=' + gc2.config.interval + '\n');
 print('cfg2_digest=' + gc2.config.digest_hour + '\n');
-let inj = o.set_config({ tunnel: 'a;reboot' });
+let inj = o.set_config.call({ args: { tunnel: 'a;reboot' } });
 print('inj_ok=' + inj.ok + '\n');
+let shape_ok = true;
+for (let k, v in o)
+	if (typeof(v) != 'object' || typeof(v.call) != 'function')
+		shape_ok = false;
+print('shape_ok=' + shape_ok + '\n');
 '''
 
 prog = os.path.join(ws, 'prog.uc')
@@ -138,4 +143,5 @@ assert 'cfg2_tunnel=wg0' in out
 assert 'cfg2_interval=30' in out
 assert 'cfg2_digest=12' in out, 'untouched keys survive rewrite'
 assert 'inj_ok=false' in out
+assert 'shape_ok=true' in out, 'rpcd method-dict contract'
 print('ALL UCODE MODULE CHECKS PASS')

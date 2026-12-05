@@ -107,7 +107,8 @@ function confSet(src, key, val) {
 }
 
 const methods = {
-	get_status: () => {
+	get_status: {
+		call: function() {
 		let uptime = readfile('/proc/uptime');
 
 		return {
@@ -122,12 +123,18 @@ const methods = {
 			reboots: readTail('/etc/awg-watchdog.reboots', 30),
 			events: readTail('/etc/awg-watchdog.events', 30),
 		};
+		}
 	},
 
 	// CSV ring from the watchdog: epoch,tunnel_rtt,wan_rtt,tcp_ms,signal
-	get_rtt: () => ({ data: readTail('/tmp/awg-watchdog.rtt', 1440) }),
+	get_rtt: {
+		call: function() {
+			return { data: readTail('/tmp/awg-watchdog.rtt', 1440) };
+		}
+	},
 
-	run_report: () => {
+	run_report: {
+		call: function() {
 		let stream = popen('/usr/bin/awg-report --quiet 2>&1');
 		let out = trim(stream.read('all') ?? '');
 
@@ -145,16 +152,20 @@ const methods = {
 			archive: (sep >= 0) ? substr(last, 0, sep) : last,
 			web: (sep >= 0) ? substr(last, sep + 1) : null,
 		};
+		}
 	},
 
-	restart_tunnel: () => {
+	restart_tunnel: {
+		call: function() {
 		let iface = firstLine('TUNNEL_IF=', '/etc/awg-watchdog.conf') ?? 'awg1';
 
 		sh('ubus call network.interface ' + iface + ' down >/dev/null 2>&1; sleep 2; ubus call network.interface ' + iface + ' up >/dev/null 2>&1');
 		return { ok: true, iface: iface };
+		}
 	},
 
-	restart_wan: () => {
+	restart_wan: {
+		call: function() {
 		let iface = wanIface();
 
 		if (iface == null)
@@ -162,18 +173,24 @@ const methods = {
 
 		sh('ubus call network.interface ' + iface + ' down >/dev/null 2>&1; sleep 2; ubus call network.interface ' + iface + ' up >/dev/null 2>&1');
 		return { ok: true, iface: iface };
+		}
 	},
 
-	set_pause: (params) => {
-		if (params != null && params.pause == true)
+	set_pause: {
+		args: { pause: 'Boolean' },
+		call: function(req) {
+		let params = req.args ?? {};
+		if (params != null && (params.pause == true || params.pause == '1'))
 			sh('touch /tmp/awg-watchdog.pause');
 		else
 			sh('rm -f /tmp/awg-watchdog.pause');
 
 		return { paused: readfile('/tmp/awg-watchdog.pause') != null };
+		}
 	},
 
-	get_config: () => {
+	get_config: {
+		call: function() {
 		let src = readfile(CONF_PATH) ?? '';
 		let tunnels = [];
 		let tlist = read(TUNNELS_CMD);
@@ -209,9 +226,17 @@ const methods = {
 			},
 			detect: { tunnels: tunnels, wans: wans, wan_dev: wanDev },
 		};
+		}
 	},
 
-	set_config: (params) => {
+	set_config: {
+		args: {
+			tunnel: 'String', wan: 'String', tunnel_ip: 'String', wan_ip: 'String',
+			interval: 'String', grace: 'String', t_restarts: 'String',
+			w_restarts: 'String', digest_hour: 'String', report_on_incident: 'String',
+		},
+		call: function(req) {
+		let params = req.args ?? {};
 		let src = readfile(CONF_PATH) ?? '';
 		let spec = {
 			TUNNEL_IF: { v: params?.tunnel, re: /^[A-Za-z0-9_.@-]{1,15}$/ },
@@ -242,6 +267,7 @@ const methods = {
 		sh('/etc/init.d/awg-watchdog restart >/dev/null 2>&1 &');
 
 		return { ok: true };
+		}
 	},
 };
 

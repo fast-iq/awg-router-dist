@@ -143,7 +143,14 @@ def ucode_methods(path):
     m = re.search(r"const methods = \{(.*?)\n\};", src, re.S)
     if not m:
         return set()
-    return set(re.findall(r"^\t(\w+):\s*\(", m.group(1), re.M))
+    keys = set(re.findall(r"^\t(\w+): \{", m.group(1), re.M))
+    calls = len(re.findall(r"^\t\tcall: function", m.group(1), re.M))
+    if keys and calls != len(keys):
+        check("ucode: rpcd dict-shape (every method has call:)", False,
+              f"{calls} call: for {len(keys)} methods")
+    else:
+        check("ucode: rpcd dict-shape (every method has call:)", True)
+    return keys
 
 
 def js_rpc_calls(path):
