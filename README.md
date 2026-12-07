@@ -101,6 +101,10 @@ The page header shows the exact installed package versions plus UTC build
 date and git revision — so "did it actually update?" is answerable at a
 glance (the installer prints the same).
 
+Report collection is fully time-boxed (per-section timeouts, 110s global
+budget): a stuck probe can no longer hang the report button or the rpcd
+worker; the button reports failures instead of spinning forever.
+
 ## Development gates (CI runs all of these)
 
 `python3 scripts/feedtest.py [--pkgroot DIR] [--require-bump|--live]` — LuCI
@@ -193,5 +197,9 @@ wget -qO- https://raw.githubusercontent.com/fast-iq/awg-router-dist/main/git-mod
 
 В шапке страницы — точные версии установленных пакетов, UTC-дата сборки и
 git-ревизия: «обновилось или нет» видно сразу (инсталлер печатает то же).
+
+Сбор отчёта ограничена по времени (таймауты на секцию, общий бюджет 110 с):
+зависшая проверка больше не может подвесить кнопку отчёта и worker rpcd;
+ошибки показываются на кнопке, а не вечным спиннером.
 
 ## Контроль качества (CI прогоняет всё)

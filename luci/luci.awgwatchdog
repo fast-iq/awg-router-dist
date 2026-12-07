@@ -139,7 +139,7 @@ const methods = {
 
 	run_report: {
 		call: function() {
-		let stream = popen('/usr/bin/awg-report --quiet 2>&1');
+		let stream = popen('timeout 150 /usr/bin/awg-report --quiet 2>&1');
 		let out = trim(stream.read('all') ?? '');
 
 		stream.close();

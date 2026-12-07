@@ -31,6 +31,10 @@ TAR=/tmp/awg-report-$STAMP.tar.gz
 WWWDIR=/www/r
 DLNAME=awg-report-$STAMP-$(head -c 8 /dev/urandom | hexdump -e '16/1 "%02x"' 2>/dev/null || echo "$$").tgz
 
+# global budget: kill ourselves rather than hang rpcd forever
+( sleep 110; kill -TERM $$ 2>/dev/null ) & KILLER=$!
+trap 'kill $KILLER 2>/dev/null' EXIT INT TERM
+
 mkdir -p "$OUTDIR"
 
 # cap <file> <description> <command...>
@@ -40,7 +44,7 @@ cap() {
 	{
 		echo "== $desc"
 		echo "== epoch=$(date +%s) utc=$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-		"$@" 2>&1 || echo "[command failed: rc=$?]"
+		timeout 15 "$@" 2>&1 || echo "[command failed/timeout: rc=$?]"
 	} >"$OUTDIR/$f"
 }
 
@@ -51,7 +55,7 @@ capsh() {
 	{
 		echo "== $desc"
 		echo "== epoch=$(date +%s) utc=$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-		sh -c "$*" 2>&1 || echo "[command failed: rc=$?]"
+		timeout 20 sh -c "$*" 2>&1 </dev/null || echo "[command failed/timeout: rc=$?]"
 	} >"$OUTDIR/$f"
 }
 

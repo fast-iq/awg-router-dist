@@ -18,7 +18,7 @@ const callRtt = rpc.declare({
 const callReport = rpc.declare({
 	object: 'luci.awgwatchdog',
 	method: 'run_report',
-	timeout: 120000,
+	timeout: 180000,
 	expect: {}
 });
 
@@ -161,9 +161,12 @@ function runReport(btn) {
 	btn.disabled = true;
 	btn.firstChild.data = _('Collecting…');
 
-	callReport().then((res) => {
+	const restore = () => {
 		btn.disabled = false;
 		btn.firstChild.data = _('Create & download report');
+	};
+	callReport().then((res) => {
+		restore();
 
 		if (!res || res.ok !== true) {
 			ui.addNotification(null, E('p', _('Report failed: %s').format(
