@@ -137,8 +137,12 @@ def expect(name, ok):
 try:
     # ---- boot 1: healthy -> tunnel episode -> wan episode -> reboot ----
     boot()
-    time.sleep(0.5)
-    rtt0 = readf('rtt.ring')
+    rtt0 = ''
+    for _ in range(40):            # CI runners are slow: poll up to 20s
+        rtt0 = readf('rtt.ring')
+        if rtt0.count(',') >= 4 and 'csq=19' in rtt0:
+            break
+        time.sleep(0.5)
     expect('B1 rtt ring sampled (5 fields + signal)',
            rtt0.count(',') >= 4 and 'csq=19' in rtt0)
     expect('B1 daily digest fired (hour match, queued)',
