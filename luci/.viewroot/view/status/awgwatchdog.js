@@ -1,0 +1,384 @@
+'use strict';
+'require rpc';
+'require view';
+'require ui';
+
+const callStatus = rpc.declare({
+	object: 'luci.awgwatchdog',
+	method: 'get_status',
+	expect: {}
+});
+
+const callRtt = rpc.declare({
+	object: 'luci.awgwatchdog',
+	method: 'get_rtt',
+	expect: {}
+});
+
+const callReport = rpc.declare({
+	object: 'luci.awgwatchdog',
+	method: 'run_report',
+	timeout: 180000,
+	expect: {}
+});
+
+const callRestartTunnel = rpc.declare({
+	object: 'luci.awgwatchdog',
+	method: 'restart_tunnel',
+	timeout: 60000,
+	expect: {}
+});
+
+const callRestartWan = rpc.declare({
+	object: 'luci.awgwatchdog',
+	method: 'restart_wan',
+	timeout: 90000,
+	expect: {}
+});
+
+const callPause = rpc.declare({
+	object: 'luci.awgwatchdog',
+	method: 'set_pause',
+	expect: {}
+});
+
+const callGetConfig = rpc.declare({
+	object: 'luci.awgwatchdog',
+	method: 'get_config',
+	expect: {}
+});
+
+const callSetConfig = rpc.declare({
+	object: 'luci.awgwatchdog',
+	method: 'set_config',
+	timeout: 30000,
+	expect: {}
+});
+
+/* epoch-prefixed log lines -> human timestamps, newest at top */
+function prettyLog(text) {
+	if (text == null)
+		return _('(not available)');
+	if (text === '')
+		return _('(empty)');
+
+	return text.split('\n').reverse().map((line) => {
+		const m = line.match(/^(\d{10}) (.*)$/);
+		if (!m)
+			return line;
+		const d = new Date(+m[1] * 1000);
+		return '%s — %s'.format(
+			d.getFullYear() + '-' +
+			String(d.getMonth() + 1).padStart(2, '0') + '-' +
+			String(d.getDate()).padStart(2, '0') + ' ' +
+			String(d.getHours()).padStart(2, '0') + ':' +
+			String(d.getMinutes()).padStart(2, '0') + ':' +
+			String(d.getSeconds()).padStart(2, '0'),
+			m[2]);
+	}).join('\n');
+}
+
+function section(title, text, hint) {
+	const node = E('div', { 'class': 'section' }, [
+		E('h4', title),
+		E('pre', { 'style': 'white-space:pre-wrap;word-break:break-word;max-height:22em;overflow:auto' },
+			hint ? hint + '\n' + prettyLog(text) : prettyLog(text))
+	]);
+	return node;
+}
+
+function bootLabel(state) {
+	switch ((state || '').trim()) {
+	case 'running': return _('currently running (clean)');
+	case 'wdt-reboot': return _('previous exit: watchdog reboot');
+	default: return state ? state.trim() : _('(unknown)');
+	}
+}
+
+/* CSV ring (epoch,tunnel_rtt,wan_rtt,tcp_ms,signal) -> inline SVG sparkline
+ * with one polyline per series; "n/a" samples break the line. */
+function rttChart(csv) {
+	if (!csv)
+		return E('p', { 'class': 'description' }, _('no samples yet'));
+
+	const rows = csv.split('\n').filter(l => l.indexOf(',') > 0).map(l => l.split(','));
+	if (rows.length < 2)
+		return E('p', { 'class': 'description' }, _('no samples yet'));
+
+	const w = 800, h = 130, pad = 4;
+	const n = rows.length;
+	let max = 50;
+
+	rows.forEach(r => {
+		[1, 2].forEach(i => {
+			const v = parseFloat(r[i]);
+			if (!isNaN(v) && v > max)
+				max = v;
+		});
+	});
+	max = Math.min(max * 1.1, 60000);
+
+	const pt = (i, v) => '%d,%d'.format(
+		Math.round(pad + i * (w - 2 * pad) / (n - 1)),
+		Math.round(h - pad - Math.min(v, max) * (h - 2 * pad) / max));
+
+	const series = (col, color) => {
+		let segs = [], cur = [];
+		rows.forEach((r, i) => {
+			const v = parseFloat(r[col]);
+			if (isNaN(v)) {
+				if (cur.length > 1)
+					segs.push(cur.join(' '));
+				cur = [];
+			}
+			else {
+				cur.push(pt(i, v));
+			}
+		});
+		if (cur.length > 1)
+			segs.push(cur.join(' '));
+		return segs.map(s => E('polyline', {
+			points: s, fill: 'none', stroke: color, 'stroke-width': '1.5'
+		}));
+	};
+
+	const last = rows[n - 1];
+	const legend = E('p', { 'class': 'description', 'style': 'font-size:.85em' },
+		'%s: %s ms   %s: %s ms   TCP: %s ms   signal: %s   (%d samples ≈ %d min)'
+			.format(_('tunnel'), last[1], _('wan'), last[2], last[3], last[4] || 'n/a',
+				n, n));
+
+	return E('div', { 'class': 'section' }, [
+		E('h4', _('Latency history (tunnel blue / wan green)')),
+		E('div', { 'style': 'overflow-x:auto' },
+			E('svg', { viewBox: '0 0 %d %d'.format(w, h), style: 'width:100%;height:' + h + 'px;background:rgba(0,0,0,.08)' },
+				series(1, '#3b82f6').concat(series(2, '#10b981')))),
+		legend
+	]);
+}
+
+function runReport(btn) {
+	btn.disabled = true;
+	btn.firstChild.data = _('Collecting…');
+
+	const restore = () => {
+		btn.disabled = false;
+		btn.firstChild.data = _('Create & download report');
+	};
+	callReport().then((res) => {
+		restore();
+
+		if (!res || res.ok !== true) {
+			ui.addNotification(null, E('p', _('Report failed: %s').format(
+				res && res.error ? String(res.error).substring(0, 300) : '?')), 'error');
+			return;
+		}
+
+		if (res.web) {
+			/* same-origin download; token in name, pruned after 1 hour */
+			const a = document.createElement('a');
+			a.href = res.web;
+			a.download = res.web.split('/').pop();
+			document.body.appendChild(a);
+			a.click();
+			a.remove();
+			ui.toast('info', _('Report ready: %s').format(res.archive), 5000);
+		} else {
+			ui.addNotification(null, E('p', _('Report created on device: %s').format(res.archive)));
+		}
+	}).catch((e) => {
+		btn.disabled = false;
+		btn.firstChild.data = _('Create & download report');
+		ui.addNotification(null, E('p', _('Report failed: %s').format(e.message || e)), 'error');
+	});
+}
+
+function makeActionButton(label, cls, confirmText, fn) {
+	const btn = E('button', { 'class': 'cbi-button ' + cls, 'style': 'margin-right:.5em' }, label);
+
+	btn.addEventListener('click', () => {
+		const task = () => {
+			btn.disabled = true;
+			btn.firstChild.data = _('Working…');
+			fn().then((res) => {
+				btn.disabled = false;
+				btn.firstChild.data = label;
+				if (res && res.ok === false)
+					ui.addNotification(null, E('p', String(res.error || 'failed')), 'error');
+				else
+					ui.toast('info', label, 3000);
+			}).catch((e) => {
+				btn.disabled = false;
+				btn.firstChild.data = label;
+				ui.addNotification(null, E('p', e.message || String(e)), 'error');
+			});
+		};
+		if (confirmText)
+			ui.confirm(confirmText, _('This briefly interrupts the connection.')).then(task);
+		else
+			task();
+	});
+
+	return btn;
+}
+
+/* settings form: saved value wins, auto-detected candidate shown as placeholder */
+function settingsCard(cfg) {
+	cfg = cfg || { config: {}, detect: {} };
+	const c = cfg.config || {}, d = cfg.detect || {};
+	const fields = [
+		['tunnel', _('Tunnel interface'), d.tunnels, _('netifd section of the AmneziaWG client')],
+		['wan', _('WAN interface'), d.wans, _('carries the default route (device: %s)').format(d.wan_dev || '?')],
+		['tunnel_ip', _('Tunnel test IP'), null, _('server end of the tunnel')],
+		['wan_ip', _('WAN test IP'), null, _('probed bypassing the tunnel')],
+		['interval', _('Check interval, s'), null, ''],
+		['grace', _('Boot grace, s'), null, ''],
+		['t_restarts', _('Tunnel restarts before blaming WAN'), null, ''],
+		['w_restarts', _('WAN restarts before reboot'), null, ''],
+		['digest_hour', _('Daily digest hour (0-23)'), null, _('router local time')],
+		['report_on_incident', _('Self-report on incident (1/0)'), null, '']
+	];
+
+	const inputs = {};
+	const rows = [];
+
+	fields.forEach((f) => {
+		const key = f[0], title = f[1], list = f[2], hint = f[3];
+		const detected = (list && list.length) ? list[0] : null;
+		let input;
+
+		if (list && list.length) {
+			const dl = 'awgwd-%s'.format(key);
+			input = E('input', {
+				'type': 'text', 'list': dl, 'id': 'awgwd-in-%s'.format(key),
+				'class': 'cbi-input-text', 'value': c[key] || '',
+				'placeholder': _('%s (detected)').format(detected)
+			});
+			rows.push(E('datalist', { 'id': dl }, list.map((v) => E('option', { 'value': v }))));
+		} else {
+			input = E('input', {
+				'type': 'text', 'id': 'awgwd-in-%s'.format(key),
+				'class': 'cbi-input-text', 'value': c[key] || '',
+				'placeholder': detected || ''
+			});
+		}
+
+		inputs[key] = input;
+		rows.push(E('div', { 'class': 'cbi-value' }, [
+			E('label', { 'class': 'cbi-value-title', 'for': 'awgwd-in-%s'.format(key) }, title),
+			E('div', { 'class': 'cbi-value-field' }, [
+				input,
+				hint ? E('div', { 'class': 'cbi-value-description' }, hint) : ''
+			])
+		]));
+	});
+
+	const saveBtn = E('button', { 'class': 'cbi-button cbi-button-save' }, _('Save & restart watchdog'));
+
+	saveBtn.addEventListener('click', () => {
+		const params = {};
+
+		Object.keys(inputs).forEach((k) => {
+			const v = inputs[k].value.trim();
+			if (v !== '')
+				params[k] = v;
+		});
+
+		saveBtn.disabled = true;
+		callSetConfig(params).then((res) => {
+			saveBtn.disabled = false;
+			if (!res || res.ok !== true)
+				ui.addNotification(null, E('p', (res && res.error) || 'failed'), 'error');
+			else
+				ui.toast('info', _('Saved - watchdog restarted'), 4000);
+		}).catch((e) => {
+			saveBtn.disabled = false;
+			ui.addNotification(null, E('p', e.message || String(e)), 'error');
+		});
+	});
+
+	return E('div', { 'class': 'section' }, [
+		E('h4', _('Watchdog settings')),
+		E('div', rows),
+		E('p', saveBtn),
+		E('p', { 'class': 'description' },
+			_('Detected defaults are pre-filled as suggestions; typed values win. Secrets (notify command, report key) stay file-only in /etc/awg-watchdog.conf.'))
+	]);
+}
+
+return view.extend({
+	load: function() {
+		return Promise.all([callStatus(), callRtt(), callGetConfig().catch(() => null)]);
+	},
+
+	render: function([st, rtt, cfg]) {
+		st = st || {};
+
+		const badges = [
+			E('span', { 'class': 'badge', 'style': 'margin-right:.5em' },
+			(st.wd_pkg ? String(st.wd_pkg).replace('awg-watchdog-', '')
+				: 'v' + (st.version || '?')) + ' / ' +
+			(st.ui_pkg ? String(st.ui_pkg).replace('luci-app-awg-watchdog-', '')
+				: (st.app ? 'ui ' + st.app : '?')) +
+			(st.build ? ' \u00b7 ' + st.build + (st.rev ? ' (' + st.rev + ')' : '') : '')),
+			st.paused
+				? E('span', { 'class': 'badge warning', 'style': 'margin-right:.5em' }, _('PAUSED'))
+				: E('span', { 'class': 'badge success', 'style': 'margin-right:.5em' }, _('active')),
+			E('span', { 'class': 'badge', 'title': _('last boot classification') },
+				bootLabel(st.bootstate)),
+		];
+
+		if (st.uptime)
+			badges.push(E('span', { 'class': 'badge', 'style': 'margin-left:.5em' },
+				'%s %s'.format(_('uptime'), Math.floor(+st.uptime / 60) + ' min')));
+
+		const btn = E('button', {
+			'class': 'cbi-button cbi-button-action',
+			'click': ui.createHandlerFn(this, runReport),
+		}, _('Create & download report'));
+
+		const pauseBtn = E('button', {
+			'class': 'cbi-button ' + (st.paused ? 'cbi-button-positive' : 'cbi-button-negative'),
+			'style': 'margin-right:.5em',
+			'click': ui.createHandlerFn(this, (el) => {
+				el.disabled = true;
+				callPause({ pause: !st.paused }).then((res) => {
+					location.reload();
+				}).catch((e) => {
+					el.disabled = false;
+					ui.addNotification(null, E('p', e.message || String(e)), 'error');
+				});
+			})
+		}, st.paused ? _('Resume watchdog') : _('Pause watchdog'));
+
+		const body = E([
+			E('h2', _('AWG Watchdog')),
+			E('p', badges),
+			E('div', { 'class': 'section' }, [
+				E('p', { 'class': 'section title' }),
+				btn,
+				pauseBtn,
+				makeActionButton(_('Restart tunnel'), 'cbi-button-action',
+					_('Restart the AmneziaWG tunnel interface?'), callRestartTunnel),
+				makeActionButton(_('Restart WAN'), 'cbi-button-action',
+					_('Restart the uplink interface?'), callRestartWan),
+				E('p', { 'class': 'description' },
+					_('Packs all logs, kernel ring, network state, wireguard runtime, modem/USB history and watchdog history into one tar.gz (secrets redacted). The file downloads straight to this browser.')),
+			]),
+			rttChart(rtt && rtt.data),
+			settingsCard(cfg),
+			section(_('Live ring (current boot)'), st.ring),
+			section(_('History (flash, survives reboot)'), st.laststate),
+			section(_('Last incident before reboot'), st.incident,
+				st.incident ? null : ''),
+			section(_('Watchdog reboots'), st.reboots),
+			section(_('Undelivered events queue'), st.events),
+		]);
+
+		return body;
+	},
+
+	handleSaveApply: null,
+	handleSave: null,
+	handleReset: null,
+});
