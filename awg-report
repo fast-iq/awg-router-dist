@@ -44,7 +44,7 @@ cap() {
 	{
 		echo "== $desc"
 		echo "== epoch=$(date +%s) utc=$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-		timeout 15 "$@" 2>&1 || echo "[command failed/timeout: rc=$?]"
+		timeout 15 "$@" 2>&1 </dev/null || echo "[command failed/timeout: rc=$?]"
 	} >"$OUTDIR/$f"
 }
 
