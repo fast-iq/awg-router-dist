@@ -32,6 +32,8 @@
 # is used for ACTIONS (interface up/down) only.
 
 VERSION=4.0
+BUILD_DATE=unknown
+GIT_REV=unknown
 
 CONF=/etc/awg-watchdog.conf
 [ -f "$CONF" ] && . "$CONF"

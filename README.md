@@ -97,6 +97,10 @@ you are trusting this repository, review the scripts, they are all plain sh/JS.
 
 ---
 
+The page header shows the exact installed package versions plus UTC build
+date and git revision — so "did it actually update?" is answerable at a
+glance (the installer prints the same).
+
 ## Development gates (CI runs all of these)
 
 `python3 scripts/feedtest.py [--pkgroot DIR] [--require-bump|--live]` — LuCI
@@ -186,5 +190,8 @@ wget -qO- https://raw.githubusercontent.com/fast-iq/awg-router-dist/main/git-mod
 
 Пакеты **не подписаны** (`--allow-untrusted` обязателен) — вы доверяете этому
 репозиторию; все скрипты — простой sh/JS, проверяйте перед установкой.
+
+В шапке страницы — точные версии установленных пакетов, UTC-дата сборки и
+git-ревизия: «обновилось или нет» видно сразу (инсталлер печатает то же).
 
 ## Контроль качества (CI прогоняет всё)

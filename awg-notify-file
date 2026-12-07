@@ -1,4 +1,6 @@
 #!/bin/sh
+BUILD_DATE=unknown
+GIT_REV=unknown
 # awg-notify-file <reason> - build a forensic report and deliver it to the
 # awg-easy panel, which forwards it to Telegram as a document.
 #

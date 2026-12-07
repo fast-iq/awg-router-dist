@@ -17,6 +17,8 @@
 #   awg-report --quiet    - print only the archive path (for LuCI rpcd)
 
 VERSION=1.1
+BUILD_DATE=unknown
+GIT_REV=unknown
 
 QUIET=0
 [ "$1" = "--quiet" ] && QUIET=1

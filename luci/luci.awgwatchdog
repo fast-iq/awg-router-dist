@@ -114,6 +114,10 @@ const methods = {
 		return {
 			app: APP,
 			version: firstLine('VERSION=', '/usr/bin/awg-watchdog'),
+			build: firstLine('BUILD_DATE=', '/usr/bin/awg-watchdog'),
+			rev: firstLine('GIT_REV=', '/usr/bin/awg-watchdog'),
+			wd_pkg: read('apk info -v awg-watchdog 2>/dev/null'),
+			ui_pkg: read('apk info -v luci-app-awg-watchdog 2>/dev/null'),
 			paused: readfile('/tmp/awg-watchdog.pause') != null,
 			bootstate: readfile('/etc/awg-watchdog.bootstate'),
 			uptime: (uptime != null) ? split(uptime, ' ')[0] : null,

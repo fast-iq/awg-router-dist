@@ -313,7 +313,11 @@ return view.extend({
 
 		const badges = [
 			E('span', { 'class': 'badge', 'style': 'margin-right:.5em' },
-			'v%s'.format(st.version || '?') + (st.app ? ' / ui %s'.format(st.app) : '')),
+			(st.wd_pkg ? String(st.wd_pkg).replace('awg-watchdog-', '')
+				: 'v' + (st.version || '?')) + ' / ' +
+			(st.ui_pkg ? String(st.ui_pkg).replace('luci-app-awg-watchdog-', '')
+				: (st.app ? 'ui ' + st.app : '?')) +
+			(st.build ? ' \u00b7 ' + st.build + (st.rev ? ' (' + st.rev + ')' : '') : '')),
 			st.paused
 				? E('span', { 'class': 'badge warning', 'style': 'margin-right:.5em' }, _('PAUSED'))
 				: E('span', { 'class': 'badge success', 'style': 'margin-right:.5em' }, _('active')),

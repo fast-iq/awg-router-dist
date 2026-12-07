@@ -8,6 +8,12 @@ rm -rf pkgroot
 A=pkgroot/awg-watchdog
 mkdir -p $A/usr/bin $A/etc/init.d
 cp awg-watchdog awg-report awg-notify-file $A/usr/bin/
+STAMP=$(date -u +%Y-%m-%dT%H:%MZ)
+REV=$(git rev-parse --short HEAD 2>/dev/null || echo local)
+for f in awg-watchdog awg-report awg-notify-file; do
+	sed -i "s/^BUILD_DATE=.*/BUILD_DATE=$STAMP/; s/^GIT_REV=.*/GIT_REV=$REV/" $A/usr/bin/$f
+done
+
 cp awg-watchdog.conf $A/etc/awg-watchdog.conf
 cp awg-watchdog-initd $A/etc/init.d/awg-watchdog
 

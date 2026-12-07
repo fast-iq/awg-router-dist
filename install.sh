@@ -31,6 +31,9 @@ if [ "$MODE" = feed ]; then
 		mkdir -p /lib/upgrade/keep.d
 		printf '%s\n' /etc/apk/keys/awg.pem /etc/apk/repositories.d/awg.list > /lib/upgrade/keep.d/awg
 		if apk update && apk add awg-watchdog luci-app-awg-watchdog luci-proto-amneziawg luci-i18n-amneziawg-ru; then
+			echo "Installed package versions:"
+			apk info -v awg-watchdog luci-app-awg-watchdog luci-proto-amneziawg 2>/dev/null
+			grep -m2 'BUILD_DATE=\|GIT_REV=' /usr/bin/awg-watchdog
 			echo "DONE via signed feed."
 			echo "Future updates:  apk update && apk upgrade"
 			echo "LuCI: Status -> AWG Watchdog (hard-refresh Ctrl+F5)."
