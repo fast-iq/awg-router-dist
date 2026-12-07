@@ -353,13 +353,37 @@ def hygiene(root):
                 sh_syntax(f)
 
 
+# ---------------- executable bits (apk preserves modes; learned 12-07) ----
+def exec_bits():
+    need = ["awg-watchdog", "awg-report", "awg-notify-file", "awg-watchdog-initd",
+            "assemble.sh", "install.sh", "git-mode.sh"]
+    for f in need:
+        p = os.path.join(ROOT, f)
+        if os.path.isfile(p):
+            check(f"exec bit {f}", os.access(p, os.X_OK),
+                  "not executable -> apk would install it 644 (init.d 'Permission denied')")
+    if pkgroot_dir:
+        for sub in ("usr/bin", "etc/init.d"):
+            base = os.path.join(pkgroot_dir, "awg-watchdog", sub)
+            if os.path.isdir(base):
+                for f in sorted(os.listdir(base)):
+                    check(f"exec bit pkgroot {sub}/{f}",
+                          os.access(os.path.join(base, f), os.X_OK))
+
+
+pkgroot_dir = None
+
+
 def main():
     args = sys.argv[1:]
     pkgroot = None
     if "--pkgroot" in args:
         pkgroot = args[args.index("--pkgroot") + 1]
+    global pkgroot_dir
+    pkgroot_dir = pkgroot
     entries = validate_owfeed(pkgroot)
     hygiene(ROOT)
+    exec_bits()
 
     # view roots: assembled pkgroots + repo luci/ special mapping
     view_roots = []

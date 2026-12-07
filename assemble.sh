@@ -16,6 +16,7 @@ done
 
 cp awg-watchdog.conf $A/etc/awg-watchdog.conf
 cp awg-watchdog-initd $A/etc/init.d/awg-watchdog
+chmod 755 $A/usr/bin/* $A/etc/init.d/*
 
 # luci-app-awg-watchdog: status page (rpcd ucode module + view + menu + acl)
 L=pkgroot/luci-app-awg-watchdog
