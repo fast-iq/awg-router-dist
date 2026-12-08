@@ -42,8 +42,11 @@ with tempfile.TemporaryDirectory() as td:
     r = run("f=" + good + "&x=1", td)
     ck(r.returncode == 0 and r.stdout.startswith(b"Content-Type:"), "trailing &arg tolerated")
 
-# report script points UI at the CGI
+# report script points UI at the CGI and stages without exotic applets
 rep = pathlib.Path("awg-report").read_text()
 ck('DL="/cgi-bin/awg-download?f=$DLNAME"' in rep, "awg-report advertises the CGI web path")
+rep_code = "\n".join(l for l in rep.splitlines() if not l.lstrip().startswith("#"))
+ck(not re.search(r"^\s*install\s|\$\(install\s", rep_code, re.M),
+   "awg-report does not call the 'install' applet (busybox may lack it)")
 
 sys.exit(1 if fails else 0)
