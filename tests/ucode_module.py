@@ -68,7 +68,7 @@ src = src.replace("sh('/etc/init.d/awg-watchdog restart >/dev/null 2>&1 &');",
 
 # async report flow: fake collector + relocatable state files
 rep_collector = fix('rep-collector',
-                    '#!/bin/sh\nsleep 2\necho /tmp/awg-report-test.tgz /r/test.tgz\n')
+                    '#!/bin/sh\nsleep 2\necho /tmp/awg-report-test.tgz /cgi-bin/awg-download?f=test.tgz\n')
 os.chmod(rep_collector, 0o755)
 src = src.replace('/usr/bin/awg-report', rep_collector)
 src = src.replace('/tmp/awg-report.out', os.path.join(ws, 'rep.out'))
@@ -206,7 +206,7 @@ assert 'run_dup_running=true' in out
 assert 'check_running=running' in out
 assert 'check_done=done' in out
 assert 'check_ok=true' in out
-assert 'check_web=/r/test.tgz' in out
+assert 'check_web=/cgi-bin/awg-download?f=test.tgz' in out
 assert 'check_archive=/tmp/awg-report-test.tgz' in out
 assert 'check_fail_rc=124 ok=false' in out
 assert 'shape_ok=true' in out, 'rpcd method-dict contract'

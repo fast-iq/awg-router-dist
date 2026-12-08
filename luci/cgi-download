@@ -1,0 +1,32 @@
+#!/bin/sh
+# /www/cgi-bin/awg-download - serve staged awg-report archives the same way
+# LuCI's own cgi-backup does: the file arrives as a navigation response with
+# Content-Disposition attachment, which no browser download-blocker touches.
+# Capability model: the random token is part of the file name (TTL 1 h,
+# pruned by awg-report); we only ever accept exactly that name shape.
+set -e
+Q="${QUERY_STRING#f=}"
+Q="${Q%%&*}"
+# strict whitelist: no traversal, no globbing, hex token (or PID fallback) only
+case "$Q" in
+	*..*|*/*) exit 0 ;;
+esac
+NAME_OK=0
+case "$Q" in
+	awg-report-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9]-*.tgz)
+		TOKEN="${Q#awg-report-????????-??????-}"
+		TOKEN="${TOKEN%.tgz}"
+		case "$TOKEN" in
+			*[!0-9a-f]*|"") NAME_OK=0 ;;
+			*) NAME_OK=1 ;;
+		esac
+		;;
+esac
+[ "$NAME_OK" = 1 ] || exit 0
+F="${AWG_WWW:-/www/r}/$Q"
+[ -f "$F" ] || exit 0
+printf 'Content-Type: application/gzip\r\n'
+printf 'Content-Disposition: attachment; filename="%s"\r\n' "$Q"
+printf 'Cache-Control: no-store\r\n\r\n'
+cat "$F"
+exit 0

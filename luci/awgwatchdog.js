@@ -211,11 +211,11 @@ function runReport(btn) {
 		restore();
 
 		if (st.web) {
-			/* Chrome blocks file downloads from self-signed TLS origins
-			 * ("insecure download blocked" / "запрещено") even on a genuine
-			 * click. Fetch the static file with fetch() (same-origin, so the
-			 * cert exception the user already accepted applies), then save it
-			 * as a Blob; the plain fallback link stays in the notification. */
+			/* st.web points at /www/cgi-bin/awg-download - the same
+			 * Content-Disposition navigation mechanism OpenWrt's settings
+			 * backup uses, which no browser download-blocker touches.
+			 * We still fetch+Blob first (nicer filename + in-page error),
+			 * and the plain CGI link in the notification is the fallback. */
 			let dlBtn = E('button', { class: 'btn btn-primary btn-xs' },
 				_('Download archive'));
 			dlBtn.addEventListener('click', () => {
@@ -226,7 +226,7 @@ function runReport(btn) {
 						throw new Error('HTTP ' + resp.status);
 					return resp.blob().then((b) => ({
 						blob: b,
-						name: st.web.split('/').pop()
+						name: (st.web.split('f=')[1] || 'awg-report.tgz')
 					}));
 				}).then((r) => {
 					try {

@@ -11,13 +11,14 @@
 # awg_i1..i5 / header-protection keys / wifi psk / telegram bot token.
 #
 # v1.0
+# v1.7: web path via /cgi-bin/awg-download (Content-Disposition, cgi-backup style)
 # v1.6: download token via od|tr (hexdump short-line space padding -> uhttpd 403)
 #
 # Usage:
 #   awg-report            - create archive, print its path
 #   awg-report --quiet    - print only the archive path (for LuCI rpcd)
 
-VERSION=1.6
+VERSION=1.7
 BUILD_DATE=unknown
 GIT_REV=unknown
 
@@ -33,8 +34,13 @@ WWWDIR=/www/r
 # Token MUST be exactly hex with no whitespace: hexdump -e pads short lines
 # with spaces (uhttpd 403s URLs containing them), so use od|tr and a guard.
 DLTOKEN=$(od -An -tx1 -N8 /dev/urandom 2>/dev/null | tr -d ' \n')
+# some busybox builds lack od: hexdump IS present there - 8/1 repeat
+# on exactly 8 bytes pads nothing (16/1 short-line padding was the bug)
 case "$DLTOKEN" in
-\t*[!0-9a-f]*|"") DLTOKEN="$$" ;;
+	*[!0-9a-f]*|"") DLTOKEN=$(hexdump -n 8 -e '8/1 "%02x"' /dev/urandom 2>/dev/null) ;;
+esac
+case "$DLTOKEN" in
+	*[!0-9a-f]*|"") DLTOKEN="$$" ;;
 esac
 DLNAME=awg-report-$STAMP-$DLTOKEN.tgz
 
@@ -207,11 +213,13 @@ RC=$?
 rm -rf "$OUTDIR"
 [ "$RC" != 0 ] && { say "ERROR: tar failed rc=$RC"; exit $RC; }
 
-# stage for browser download (token in name, auto-pruned >1h)
-mkdir -p "$WWWDIR" 2>/dev/null && {
-	find "$WWWDIR" -name 'awg-report-*.tgz' -mmin +60 -delete 2>/dev/null
-	cp "$TAR" "$WWWDIR/$DLNAME" 2>/dev/null && DL="/r/$DLNAME"
-}
+# stage for browser download (token name, pruned >1h). uhttpd serves/reads
+# this as 'www' - a directory created under a restrictive umask is 403 for
+# it, so force traversal+read bits explicitly.
+mkdir -p "$WWWDIR" 2>/dev/null
+chmod a+rx "$WWWDIR" 2>/dev/null
+find "$WWWDIR" -name 'awg-report-*.tgz' -mmin +60 -delete 2>/dev/null
+install -m 0644 "$TAR" "$WWWDIR/$DLNAME" 2>/dev/null && DL="/cgi-bin/awg-download?f=$DLNAME"
 
 say "archive: $TAR"
 [ -n "$DL" ] && say "download: http://<router-ip>$DL"

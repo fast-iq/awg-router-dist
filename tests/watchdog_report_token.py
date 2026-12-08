@@ -36,12 +36,21 @@ name = "awg-report-20261208-074440-%s.tgz" % sorted(samples)[0]
 ck(re.fullmatch(r"awg-report-[0-9]{8}-[0-9]{6}-[0-9a-f$]{1,20}\.tgz", name)
    and " " not in name, "DLNAME has no whitespace, strict shape")
 
-guard = re.search(r"case \"\$DLTOKEN\" in(.*?\nesac)", src, re.S)
-ck(bool(guard) and '""' in guard.group(1) and "$$" in guard.group(1),
-   "guard falls back to PID for empty/dirty token")
+guards = re.findall(r"case \"\$DLTOKEN\" in(.*?\nesac)", src, re.S)
+ck(len(guards) >= 2 and all('""' in g for g in guards)
+   and any("$$" in g for g in guards),
+   "guard chain: hexdump fallback then PID for empty/dirty token")
 
-# regression ban: no hexdump invocation outside comments
+# hexdump allowed ONLY as the exact full-line 8/1 fallback (16/1 padding bug)
 code = "\n".join(l for l in src.splitlines() if not l.lstrip().startswith("#"))
-ck(not re.search(r"hexdump -e", code), "no 'hexdump -e' command left in script")
+ck(len(re.findall(r"hexdump", code)) == 1
+   and re.search(r"hexdump -n 8 -e '8/1 ", code) is not None,
+   "hexdump only as 8/1 full-line fallback (16/1 padding bug banned)")
+fb = re.search(r"\$\(hexdump[^)]*\)", code)
+if fb:
+    import subprocess
+    v = subprocess.run(["sh", "-c", "printf %s \"$(" + fb.group(0)[2:-1] + ")\""],
+                       capture_output=True, text=True).stdout
+    ck(re.fullmatch(r"[0-9a-f]{16}", v) is not None, f"hexdump fallback yields pure 16-hex (got {v!r})")
 
 sys.exit(1 if fails else 0)

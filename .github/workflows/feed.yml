@@ -49,6 +49,9 @@ jobs:
       - name: awg-report download-token harness (no-space token; uhttpd 403 regression)
         run: python3 tests/watchdog_report_token.py
 
+      - name: awg-download CGI harness (cgi-backup style; path whitelist)
+        run: python3 tests/watchdog_cgi.py
+
       - uses: owfeed/owfeed/setup@v0.5.9
 
       - run: ./assemble.sh

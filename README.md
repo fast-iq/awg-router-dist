@@ -111,10 +111,13 @@ new one until an uhttpd restart).
 
 Report collection is asynchronous: the button launches the collector in the
 background (rpcd returns immediately, so LuCI never freezes), shows elapsed
-seconds while it runs, then offers the archive when ready. Download happens
-inside the page (fetch + Blob) — browsers block direct file downloads from
-the router's self-signed certificate, that path is exempt; a plain link
-remains as fallback. Sections are
+seconds while it runs, then offers the archive when ready. Download reuses
+OpenWrt's own backup mechanism: the file is served by a CGI
+(`/www/cgi-bin/awg-download`) with a `Content-Disposition: attachment`
+header, exactly like *System → Backup* — a navigation download no browser
+blocks; a plain link points at the same CGI. The staged copy lives in
+`/www/r` under a random token for one hour and the CGI only ever accepts
+that exact name shape. Sections are
 time-boxed and the whole run has a 110s budget; failures surface on the
 button with the collector's last log lines instead of an endless spinner.
 
@@ -221,8 +224,10 @@ git-ревизия: «обновилось или нет» видно сразу
 
 Сбор отчёта асинхронная: кнопка запускает коллектор в фоне (rpcd отвечает
 сразу — LuCI не замерает), показывает секунды хода сборки и по готовности
-предлагает архив: загрузка идёт средствами страницы (fetch + Blob) — прямое
-скачивание файлов браузеры блокируют из-за самоподписанного сертификата
+предлагает архив: загрузка использует тот же механизм, что и бэкап настроек —
+CGI `/www/cgi-bin/awg-download` отдаёт файл с заголовком
+`Content-Disposition: attachment` (как *Система → Архив конфигурации*), и
+ни один браузер такое не блокирует
 роутера, этот путь не блокируется; обычная ссылка осталась как запасной
 вариант. Секции ограничены по времени, общий бюджет — 110 с; ошибки
 показываются на кнопке с последними строками лога коллектора, а не вечным

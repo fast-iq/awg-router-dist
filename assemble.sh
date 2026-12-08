@@ -21,11 +21,14 @@ chmod 755 $A/usr/bin/* $A/etc/init.d/*
 # luci-app-awg-watchdog: status page (rpcd ucode module + view + menu + acl)
 L=pkgroot/luci-app-awg-watchdog
 mkdir -p $L/usr/share/rpcd/ucode $L/usr/share/rpcd/acl.d \
-	$L/usr/share/luci/menu.d $L/www/luci-static/resources/view/status
+	$L/usr/share/luci/menu.d $L/www/luci-static/resources/view/status \
+	$L/www/cgi-bin
 cp luci/luci.awgwatchdog $L/usr/share/rpcd/ucode/luci.awgwatchdog
 cp luci/acl.json $L/usr/share/rpcd/acl.d/luci-app-awg-watchdog.json
 cp luci/menu.json $L/usr/share/luci/menu.d/luci-app-awg-watchdog.json
 cp luci/awgwatchdog.js $L/www/luci-static/resources/view/status/awgwatchdog.js
+cp luci/cgi-download $L/www/cgi-bin/awg-download
+chmod 755 $L/www/cgi-bin/awg-download
 
 # luci-proto-amneziawg: our fork's LuCI files (hot-copy twins are in luci/)
 P=pkgroot/luci-proto-amneziawg
