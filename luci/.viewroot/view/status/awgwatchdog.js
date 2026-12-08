@@ -417,7 +417,7 @@ function settingsCard(cfg) {
 		E('div', rows),
 		E('p', saveBtn),
 		E('p', { 'class': 'description' },
-			_('Detected defaults are pre-filled as suggestions; typed values win. Secrets (notify command, report key) stay file-only in /etc/awg-watchdog.conf.'))
+			_('Detected defaults are pre-filled as suggestions; typed values win. Empty fields keep their stored values; the report key is never shown back.'))
 	]);
 }
 
@@ -482,8 +482,8 @@ return view.extend({
 				E('p', { 'class': 'description' },
 					_('Packs all logs, kernel ring, network state, wireguard runtime, modem/USB history and watchdog history into one tar.gz (secrets redacted). The file downloads straight to this browser.')),
 			]),
-			rttChart(rtt && rtt.data),
 			settingsCard(cfg),
+			rttChart(rtt && rtt.data),
 			section(_('Live ring (current boot)'), st.ring),
 			section(_('History (flash, survives reboot)'), st.laststate),
 			section(_('Last incident before reboot'), st.incident,
