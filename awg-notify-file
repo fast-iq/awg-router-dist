@@ -22,6 +22,9 @@ CONF=/etc/awg-watchdog.conf
 [ -n "$REPORT_URL" ] || { echo "REPORT_URL not configured" >&2; exit 1; }
 
 tarfile=$(/usr/bin/awg-report --quiet 2>/dev/null | tail -1)
+# the last line is "<tar-path> [download-url]"; keep only the first field
+# (learned 12-08: the whole line broke the [ -f ] test: "report build failed")
+tarfile=${tarfile%% *}
 [ -f "$tarfile" ] || { echo "report build failed" >&2; exit 1; }
 
 url=$REPORT_URL

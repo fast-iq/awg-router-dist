@@ -52,6 +52,9 @@ jobs:
       - name: awg-download CGI harness (cgi-backup style; path whitelist)
         run: python3 tests/watchdog_cgi.py
 
+      - name: notify pipeline e2e harness (fake report + fake curl)
+        run: python3 tests/watchdog_notify_e2e.py
+
       - uses: owfeed/owfeed/setup@v0.5.9
 
       - run: ./assemble.sh

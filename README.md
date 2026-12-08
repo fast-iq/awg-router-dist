@@ -7,7 +7,7 @@ that must survive bad cellular links and unattended reboots:
 |---|---|
 | **awg-watchdog v4.0** | Every 10 s probes the tunnel (ICMP + HTTPS URL probe + TCP connect + WAN + modem signal). Latency ring history, staged recovery (tunnel restart → WAN restart → reboot), SAFE MODE after repeated boot failures, event queue that survives offline periods, daily digest (12:00 by default), automatic forensic report delivered to Telegram on incident. |
 | **awg-report** | Packs logs, kernel ring, network state, WireGuard runtime, modem/USB history, watchdog history into one `tar.gz` (secrets redacted). |
-| **awg-notify-file** | Uploads that `tar.gz` to your [awg-easy](https://github.com/fast-iq/awg-easy) panel, which forwards it to Telegram (`POST /notify/report`, awg-easy ≥ 15.2.3). |
+| **awg-notify-file** | Uploads that `tar.gz` to your [awg-easy](https://github.com/fast-iq/awg-easy) panel, which forwards it to Telegram (`POST /notify/report`, awg-easy ≥ 15.2.3). Test the full chain: `sh /usr/bin/awg-notify-file manual-test`. |
 | **LuCI page** (Status → AWG Watchdog) | History, live/bad samples, RTT chart (24 h), recovery buttons (restart tunnel / restart WAN / pause), and a settings form with auto-detected defaults you can override. |
 | **luci-proto-amneziawg apk** | AmneziaWG interface type for LuCI (QR codes up to protocol v30), built for several OpenWrt releases. |
 
@@ -147,6 +147,7 @@ A push that breaks any gate never reaches the feed.
   историю модема/USB и историю вотчдога в один `tar.gz` (секреты вырезаны).
 - **awg-notify-file** — загружает архив на панель [awg-easy](https://github.com/fast-iq/awg-easy)
   (`POST /notify/report`, awg-easy ≥ 15.2.3), панель шлёт его в Telegram.
+  Проверить всю цепочку на роутере: `sh /usr/bin/awg-notify-file manual-test`.
 - **Страница LuCI** (Status → AWG Watchdog) — история, график RTT за сутки,
   кнопки восстановления (туннель / WAN / пауза) и форма настроек с
   автоопределением интерфейсов и возможностью переопределить вручную.
