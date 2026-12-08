@@ -54,7 +54,8 @@ src = src.replace("'touch /tmp/awg-watchdog.pause'", f"'touch {pause}'")
 src = src.replace("'rm -f /tmp/awg-watchdog.pause'", f"'rm -f {pause}'")
 
 # conf + discovery commands -> fixtures/stubs
-conf = fix('conf', 'TUNNEL_IF="awg1"\nWAN_IF="wwan"\nDIGEST_HOUR="12"\n')
+conf = fix('conf', 'TUNNEL_IF="awg1"           # the amneziawg client interface\n'
+               'WAN_IF=wwan   # modem\nDIGEST_HOUR="12"\n')
 src = src.replace("const CONF_PATH = '/etc/awg-watchdog.conf';",
                   f"const CONF_PATH = '{conf}';")
 src = src.replace("const TUNNELS_CMD = 'ubus call network.interface dump 2>/dev/null | jsonfilter -e \\'@.interface[@.proto=\"amneziawg\"].interface\\' 2>/dev/null';",

@@ -90,12 +90,26 @@ function wanIface() {
 function confGet(src, key) {
 	for (let line in split(src, '\n')) {
 		if (index(line, key + '=') == 0) {
-			let v = substr(line, length(key) + 1);
+			let v = trim(substr(line, length(key) + 1));
 
-			if (index(v, '"') == 0 && index(v, '"', 1) == length(v) - 1)
-				v = substr(v, 1, length(v) - 2);
+			/* quoted value: take what is inside the quotes, an inline
+			 * comment may follow the closing quote (shipped conf template
+			 * ships TUNNEL_IF="awg1"   # comment - old parser returned the
+			 * whole tail and set_config then rejected the field) */
+			if (substr(v, 0, 1) == '"') {
+				let e = index(v, '"', 1);
 
-			return v;
+				if (e > 0)
+					return substr(v, 1, e - 1);
+			}
+			else {
+				let h = index(v, ' #');
+
+				if (h >= 0)
+					v = substr(v, 0, h);
+			}
+
+			return trim(v);
 		}
 	}
 
