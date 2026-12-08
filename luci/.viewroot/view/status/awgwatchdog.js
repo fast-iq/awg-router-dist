@@ -18,7 +18,14 @@ const callRtt = rpc.declare({
 const callReport = rpc.declare({
 	object: 'luci.awgwatchdog',
 	method: 'run_report',
-	timeout: 180000,
+	timeout: 20000,
+	expect: {}
+});
+
+const callReportCheck = rpc.declare({
+	object: 'luci.awgwatchdog',
+	method: 'check_report',
+	timeout: 15000,
 	expect: {}
 });
 
@@ -159,38 +166,74 @@ function rttChart(csv) {
 
 function runReport(btn) {
 	btn.disabled = true;
-	btn.firstChild.data = _('Collecting…');
 
+	const base = _('Collecting');
 	const restore = () => {
 		btn.disabled = false;
 		btn.firstChild.data = _('Create & download report');
 	};
-	callReport().then((res) => {
+	const fail = (msg) => {
+		restore();
+		ui.addNotification(null, E('p', _('Report failed: %s').format(
+			String(msg || '?').substring(0, 400))), 'error');
+	};
+
+	let secs = 0, idles = 0;
+
+	const download = (st) => {
 		restore();
 
-		if (!res || res.ok !== true) {
-			ui.addNotification(null, E('p', _('Report failed: %s').format(
-				res && res.error ? String(res.error).substring(0, 300) : '?')), 'error');
-			return;
-		}
-
-		if (res.web) {
+		if (st.web) {
 			/* same-origin download; token in name, pruned after 1 hour */
 			const a = document.createElement('a');
-			a.href = res.web;
-			a.download = res.web.split('/').pop();
+			a.href = st.web;
+			a.download = st.web.split('/').pop();
 			document.body.appendChild(a);
 			a.click();
 			a.remove();
-			ui.toast('info', _('Report ready: %s').format(res.archive), 5000);
+			ui.toast('info', _('Report ready: %s').format(st.archive), 5000);
 		} else {
-			ui.addNotification(null, E('p', _('Report created on device: %s').format(res.archive)));
+			ui.addNotification(null, E('p', _('Report created on device: %s').format(st.archive)));
 		}
-	}).catch((e) => {
-		btn.disabled = false;
-		btn.firstChild.data = _('Create & download report');
-		ui.addNotification(null, E('p', _('Report failed: %s').format(e.message || e)), 'error');
-	});
+	};
+
+	const poll = () => {
+		setTimeout(() => {
+			callReportCheck().then((st) => {
+				secs += 5;
+				btn.firstChild.data = '%s %d s'.format(base, secs);
+
+				if (st && st.state === 'running') {
+					if (secs > 240)
+						fail(_('collector did not finish within 4 minutes'));
+					else
+						poll();
+					return;
+				}
+
+				/* tiny window between launch and output-file creation */
+				if (st && st.state === 'idle' && idles++ < 2) {
+					poll();
+					return;
+				}
+
+				if (st && st.state === 'done' && st.ok === true)
+					download(st);
+				else if (st && st.log)
+					fail('%s: %s'.format(st.error || st.state, String(st.log).split('\n').slice(-3).join(' / ')));
+				else
+					fail((st && (st.error || st.state)) || '?');
+			}).catch(fail);
+		}, 5000);
+	};
+
+	btn.firstChild.data = base;
+	callReport().then((res) => {
+		if (res && (res.started === true || res.running === true))
+			poll();
+		else
+			fail(res && res.error ? res.error : '?');
+	}).catch(fail);
 }
 
 function makeActionButton(label, cls, confirmText, fn) {

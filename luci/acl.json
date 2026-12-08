@@ -3,7 +3,7 @@
 		"description": "Grant access to AWG watchdog history, forensic report and recovery actions",
 		"read": {
 			"ubus": {
-				"luci.awgwatchdog": [ "get_status", "get_rtt", "get_config", "run_report" ]
+				"luci.awgwatchdog": [ "get_status", "get_rtt", "get_config", "run_report", "check_report" ]
 			}
 		},
 		"write": {

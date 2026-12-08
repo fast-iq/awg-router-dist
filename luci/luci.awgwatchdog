@@ -43,6 +43,19 @@ function readTail(path, n) {
 	return join('\n', lines);
 }
 
+function lastLines(s, n) {
+	s = rtrim(s, '\n');
+	if (length(s) == 0)
+		return '';
+
+	let lines = split(s, '\n');
+
+	if (length(lines) > n)
+		lines = splice(lines, 0, length(lines) - n);
+
+	return join('\n', lines);
+}
+
 function firstLine(startsWith, path) {
 	let s = readfile(path);
 
@@ -137,25 +150,74 @@ const methods = {
 		}
 	},
 
+	// Async by design: the collector may run up to ~110 s and rpcd's ucode
+	// worker is single-threaded - a synchronous popen there starves every
+	// other LuCI RPC and outlives the CGI/proxy timeouts (spinner forever).
+	// So we detach the collector, return at once, and the UI polls
+	// check_report. Completion is detected by the AWG_RC marker in the output
+	// FIRST (a reaped zombie child still answers kill -0), pid liveness only
+	// distinguishes running from a collector that died without a marker.
 	run_report: {
 		call: function() {
-		let stream = popen('timeout 150 /usr/bin/awg-report --quiet 2>&1');
-		let out = trim(stream.read('all') ?? '');
+		let out = readfile('/tmp/awg-report.out') ?? '';
+		let pid = trim(readfile('/tmp/awg-report.pid') ?? '');
+		let alive = pid != '' &&
+			read('kill -0 ' + pid + ' 2>/dev/null && echo alive') == 'alive';
 
-		stream.close();
+		if (alive && match(out, /AWG_RC=/) == null)
+			return { started: false, running: true };
 
-		let lines = split(out, '\n');
-		let last = lines[length(lines) - 1];
-		let sep = index(last, ' ');
+		let npid = trim(read('( /usr/bin/awg-report --quiet >/tmp/awg-report.out 2>&1; echo AWG_RC=$? >>/tmp/awg-report.out ) >/dev/null 2>&1 & echo $!'));
 
-		if (index(last, '/tmp/awg-report-') != 0)
-			return { ok: false, error: out };
+		if (!match(npid, /^[0-9]+$/))
+			return { started: false, error: 'failed to launch collector' };
 
-		return {
-			ok: true,
-			archive: (sep >= 0) ? substr(last, 0, sep) : last,
-			web: (sep >= 0) ? substr(last, sep + 1) : null,
-		};
+		writefile('/tmp/awg-report.pid', npid);
+		return { started: true, running: true };
+		}
+	},
+
+	check_report: {
+		call: function() {
+		let out = readfile('/tmp/awg-report.out');
+
+		if (out == null)
+			return { state: 'idle' };
+
+		let rc = match(out, /AWG_RC=([0-9]+)/);
+
+		if (rc == null) {
+			let pid = trim(readfile('/tmp/awg-report.pid') ?? '');
+
+			if (pid != '' &&
+				read('kill -0 ' + pid + ' 2>/dev/null && echo alive') == 'alive')
+				return { state: 'running' };
+
+			return { state: 'died', error: 'collector exited without result',
+				log: lastLines(out, 10) };
+		}
+
+		let archive = null, web = null;
+
+		for (let line in split(out, '\n')) {
+			if (index(line, '/tmp/awg-report-') != 0)
+				continue;
+
+			let sep = index(line, ' ');
+			archive = (sep >= 0) ? substr(line, 0, sep) : line;
+			web = (sep >= 0) ? substr(line, sep + 1) : null;
+			break;
+		}
+
+		if (rc[1] != '0')
+			return { state: 'done', ok: false, rc: +rc[1],
+				error: 'collector rc=' + rc[1], log: lastLines(out, 10) };
+
+		if (archive == null)
+			return { state: 'done', ok: false, rc: 0,
+				error: 'collector printed no archive path', log: lastLines(out, 10) };
+
+		return { state: 'done', ok: true, archive: archive, web: web };
 		}
 	},
 

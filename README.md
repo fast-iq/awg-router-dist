@@ -101,9 +101,11 @@ The page header shows the exact installed package versions plus UTC build
 date and git revision — so "did it actually update?" is answerable at a
 glance (the installer prints the same).
 
-Report collection is fully time-boxed (per-section timeouts, 110s global
-budget): a stuck probe can no longer hang the report button or the rpcd
-worker; the button reports failures instead of spinning forever.
+Report collection is asynchronous: the button launches the collector in the
+background (rpcd returns immediately, so LuCI never freezes), shows elapsed
+seconds while it runs, then downloads the archive when ready. Sections are
+time-boxed and the whole run has a 110s budget; failures surface on the
+button with the collector's last log lines instead of an endless spinner.
 
 ## Development gates (CI runs all of these)
 
@@ -198,8 +200,10 @@ wget -qO- https://raw.githubusercontent.com/fast-iq/awg-router-dist/main/git-mod
 В шапке страницы — точные версии установленных пакетов, UTC-дата сборки и
 git-ревизия: «обновилось или нет» видно сразу (инсталлер печатает то же).
 
-Сбор отчёта ограничена по времени (таймауты на секцию, общий бюджет 110 с):
-зависшая проверка больше не может подвесить кнопку отчёта и worker rpcd;
-ошибки показываются на кнопке, а не вечным спиннером.
+Сбор отчёта асинхронная: кнопка запускает коллектор в фоне (rpcd отвечает
+сразу — LuCI не замерает), показывает секунды хода сборки и скачивает архив
+по готовности. Секции ограничены по времени, общий бюджет — 110 с; ошибки
+показываются на кнопке с последними строками лога коллектора, а не вечным
+спиннером.
 
 ## Контроль качества (CI прогоняет всё)

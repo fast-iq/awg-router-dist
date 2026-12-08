@@ -66,6 +66,14 @@ src = src.replace("const WANMAP_CMD = 'ubus call network.interface dump 2>/dev/n
 src = src.replace("sh('/etc/init.d/awg-watchdog restart >/dev/null 2>&1 &');",
                   "sh('echo restarted >> " + os.path.join(ws, 'restart.log') + "');")
 
+# async report flow: fake collector + relocatable state files
+rep_collector = fix('rep-collector',
+                    '#!/bin/sh\nsleep 2\necho /tmp/awg-report-test.tgz /r/test.tgz\n')
+os.chmod(rep_collector, 0o755)
+src = src.replace('/usr/bin/awg-report', rep_collector)
+src = src.replace('/tmp/awg-report.out', os.path.join(ws, 'rep.out'))
+src = src.replace('/tmp/awg-report.pid', os.path.join(ws, 'rep.pid'))
+
 marker = "return { 'luci.awgwatchdog': methods };"
 assert marker in src
 src = src.replace(marker, "let MOD = { 'luci.awgwatchdog': methods };")
@@ -105,12 +113,30 @@ print('cfg2_interval=' + gc2.config.interval + '\n');
 print('cfg2_digest=' + gc2.config.digest_hour + '\n');
 let inj = o.set_config.call({ args: { tunnel: 'a;reboot' } });
 print('inj_ok=' + inj.ok + '\n');
+let s1 = o.run_report.call({});
+print('run_started=' + s1.started + '\n');
+let s2 = o.run_report.call({});
+print('run_dup_running=' + s2.running + '\n');
+system('sleep 1', 4000);
+let c1 = o.check_report.call({});
+print('check_running=' + c1.state + '\n');
+system('sleep 2', 5000);
+let c2 = o.check_report.call({});
+print('check_done=' + c2.state + '\n');
+print('check_ok=' + c2.ok + '\n');
+print('check_web=' + c2.web + '\n');
+print('check_archive=' + c2.archive + '\n');
+system("printf 'boom\nAWG_RC=124\n' > @REPOUT@", 5000);
+let c3 = o.check_report.call({});
+print('check_fail_rc=' + c3.rc + ' ok=' + c3.ok + '\n');
 let shape_ok = true;
 for (let k, v in o)
 	if (typeof(v) != 'object' || typeof(v.call) != 'function')
 		shape_ok = false;
 print('shape_ok=' + shape_ok + '\n');
 '''
+
+drive = drive.replace('@REPOUT@', os.path.join(ws, 'rep.out'))
 
 prog = os.path.join(ws, 'prog.uc')
 open(prog, 'w').write(src + drive)
@@ -145,5 +171,13 @@ assert 'cfg2_tunnel=wg0' in out
 assert 'cfg2_interval=30' in out
 assert 'cfg2_digest=12' in out, 'untouched keys survive rewrite'
 assert 'inj_ok=false' in out
+assert 'run_started=true' in out
+assert 'run_dup_running=true' in out
+assert 'check_running=running' in out
+assert 'check_done=done' in out
+assert 'check_ok=true' in out
+assert 'check_web=/r/test.tgz' in out
+assert 'check_archive=/tmp/awg-report-test.tgz' in out
+assert 'check_fail_rc=124 ok=false' in out
 assert 'shape_ok=true' in out, 'rpcd method-dict contract'
 print('ALL UCODE MODULE CHECKS PASS')
