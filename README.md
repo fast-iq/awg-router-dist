@@ -67,6 +67,10 @@ Everything lives in `/etc/awg-watchdog.conf`:
    REPORT_URL="https://your-panel:51821/notify/report"   # or http:// if INSECURE
    REPORT_KEY="<the key from the panel>"
    ```
+   Both variables can also be set from the LuCI page
+   (Status → AWG Watchdog → settings: "Report upload URL" / "Report upload
+   key"; an empty key field keeps the stored key, and the key is never
+   displayed back in the browser).
    `apk add curl` is recommended (wget fallback exists). Now every tunnel/WAN
    incident posts the full forensic archive to Telegram by itself.
 
@@ -198,7 +202,10 @@ wget -qO- https://raw.githubusercontent.com/fast-iq/awg-router-dist/main/git-mod
    REPORT_URL="https://ваша-панель:51821/notify/report"   # или http:// при INSECURE
    REPORT_KEY="<ключ из панели>"
    ```
-   Желательно `apk add curl` (есть и wget-ветка). После этого каждый инцидент
+   Обе переменные можно задать и со страницы LuCI (Status → AWG Watchdog →
+настройки: «Report upload URL» / «Report upload key»; пустое поле ключа
+сохраняет уже вписанный, и ключ никогда не показывается обратно в браузер).
+Желательно `apk add curl` (есть и wget-ветка). После этого каждый инцидент
   сам присылает полный форензик-архив в Telegram.
 
 Пакеты **не подписаны** (`--allow-untrusted` обязателен) — вы доверяете этому

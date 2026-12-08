@@ -63,7 +63,8 @@ const callSetConfig = rpc.declare({
 		tunnel: 'string', wan: 'string', tunnel_ip: 'string',
 		wan_ip: 'string', interval: 'string', grace: 'string',
 		t_restarts: 'string', w_restarts: 'string',
-		digest_hour: 'string', report_on_incident: 'string'
+		digest_hour: 'string', report_on_incident: 'string',
+		report_url: 'string', report_key: 'string'
 	},
 	timeout: 30000,
 	expect: {}
@@ -212,9 +213,9 @@ function runReport(btn) {
 		if (st.web) {
 			/* Chrome blocks file downloads from self-signed TLS origins
 			 * ("insecure download blocked" / "запрещено") even on a genuine
-			 * click. Fetch the archive over the authenticated RPC channel
-			 * and hand it to the browser as a same-origin Blob; the plain
-			 * fallback link stays in the notification. */
+			 * click. Fetch the static file with fetch() (same-origin, so the
+			 * cert exception the user already accepted applies), then save it
+			 * as a Blob; the plain fallback link stays in the notification. */
 			let dlBtn = E('button', { class: 'btn btn-primary btn-xs' },
 				_('Download archive'));
 			dlBtn.addEventListener('click', () => {
@@ -343,7 +344,9 @@ function settingsCard(cfg) {
 		['t_restarts', _('Tunnel restarts before blaming WAN'), null, ''],
 		['w_restarts', _('WAN restarts before reboot'), null, ''],
 		['digest_hour', _('Daily digest hour (0-23)'), null, _('router local time')],
-		['report_on_incident', _('Self-report on incident (1/0)'), null, '']
+		['report_on_incident', _('Self-report on incident (1/0)'), null, ''],
+		['report_url', _('Report upload URL'), null, _('e.g. http://panel:51821/notify/report; empty = keep current')],
+		['report_key', _('Report upload key'), null, _('from panel Admin \u2192 General; empty = keep current')]
 	];
 
 	const inputs = {};
@@ -363,10 +366,15 @@ function settingsCard(cfg) {
 			});
 			rows.push(E('datalist', { 'id': dl }, list.map((v) => E('option', { 'value': v }))));
 		} else {
+			const isSecret = key === 'report_key';
 			input = E('input', {
-				'type': 'text', 'id': 'awgwd-in-%s'.format(key),
-				'class': 'cbi-input-text', 'value': c[key] || '',
-				'placeholder': detected || ''
+				'type': isSecret ? 'password' : 'text',
+				'autocomplete': 'off',
+				'id': 'awgwd-in-%s'.format(key),
+				'class': 'cbi-input-text', 'value': isSecret ? '' : (c[key] || ''),
+				'placeholder': isSecret
+					? (c.report_key_set ? _('configured \u2014 empty keeps it') : _('not configured'))
+					: (detected || '')
 			});
 		}
 

@@ -300,6 +300,9 @@ const methods = {
 				w_restarts: confGet(src, 'WAN_RESTARTS_BEFORE_REBOOT'),
 				digest_hour: confGet(src, 'DIGEST_HOUR'),
 				report_on_incident: confGet(src, 'REPORT_ON_INCIDENT'),
+				report_url: confGet(src, 'REPORT_URL'),
+				/* the key itself is never echoed to the browser */
+				report_key_set: confGet(src, 'REPORT_KEY') != '',
 			},
 			detect: { tunnels: tunnels, wans: wans, wan_dev: wanDev },
 		};
@@ -311,6 +314,7 @@ const methods = {
 			tunnel: 'String', wan: 'String', tunnel_ip: 'String', wan_ip: 'String',
 			interval: 'String', grace: 'String', t_restarts: 'String',
 			w_restarts: 'String', digest_hour: 'String', report_on_incident: 'String',
+			report_url: 'String', report_key: 'String',
 		},
 		call: function(req) {
 		let params = req.args ?? {};
@@ -326,6 +330,8 @@ const methods = {
 			WAN_RESTARTS_BEFORE_REBOOT: { v: params?.w_restarts, re: /^[1-9]$|^[12][0-9]$|^30$/ },
 			DIGEST_HOUR: { v: params?.digest_hour, re: /^([01][0-9]|2[0-3])$/ },
 			REPORT_ON_INCIDENT: { v: params?.report_on_incident, re: /^[01]$/ },
+			REPORT_URL: { v: params?.report_url, re: /^https?:\/\/[^\s"'`$;|]{1,200}$/ },
+			REPORT_KEY: { v: params?.report_key, re: /^[0-9a-fA-F]{8,64}$/ },
 		};
 
 		for (let key in spec) {
