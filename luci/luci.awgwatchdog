@@ -250,10 +250,17 @@ const methods = {
 		args: { pause: 'String' },
 		call: function(req) {
 		let params = req.args ?? {};
-		if (params != null && (params.pause == true || params.pause == '1' || params.pause == 'true'))
+
+		// explicit tri-state: a call that omits the flag at all must never
+		// be interpreted as "resume" (rpc.declare silently drops undeclared
+		// params - learned the hard way)
+		if (params.pause == true || params.pause == '1' || params.pause == 'true')
 			sh('touch /tmp/awg-watchdog.pause');
-		else
+		else if (params.pause == false || params.pause == '0' || params.pause == 'false')
 			sh('rm -f /tmp/awg-watchdog.pause');
+		else
+			return { paused: readfile('/tmp/awg-watchdog.pause') != null,
+				error: 'missing pause argument' };
 
 		return { paused: readfile('/tmp/awg-watchdog.pause') != null };
 		}

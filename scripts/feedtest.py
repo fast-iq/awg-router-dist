@@ -474,6 +474,22 @@ def main():
         # calling it throws TypeError inside .then and surfaces as a bogus
         # "Report failed" (learned 12-08)
         check("JS: no ui.toast (not a luci-base API)", "ui.toast" not in srcjs)
+        # rpc.declare() only forwards keys listed in options.params - any
+        # call argument object without a params schema silently sends {}
+        # (set_pause then took the resume branch; learned 12-08). Every
+        # server method that declares args must have a params schema here.
+        import re as _re
+        if os.path.isfile(ucode_mod):
+            usrc2 = open(ucode_mod).read()
+            needs = set(_re.findall(r"\t(\w+): \{\n(?:\t+//[^\n]*\n)*\t+args:", usrc2))
+            blocks = _re.findall(r"const (call\w+) = rpc\.declare\(\{(.+?)\n\}\);", srcjs, _re.S)
+            missing = []
+            for name, body in blocks:
+                mm = _re.search(r"method:\s*'(\w+)'", body)
+                if mm and mm.group(1) in needs and 'params:' not in body:
+                    missing.append(f"{name}->{mm.group(1)}")
+            check("JS: rpc.declare params schema for every arg-taking method",
+                  not missing, f"silently-dropped args: {missing}")
         # rpcd-ucode publishes string-hinted args as STRING policy and ubus
         # JSON bool/int values fail it (INVALID_ARGUMENT; set_pause, 12-08):
         # RPC arg literals must pass strings only

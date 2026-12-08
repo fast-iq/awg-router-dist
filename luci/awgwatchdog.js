@@ -46,6 +46,7 @@ const callRestartWan = rpc.declare({
 const callPause = rpc.declare({
 	object: 'luci.awgwatchdog',
 	method: 'set_pause',
+	params: { pause: 'string' },
 	expect: {}
 });
 
@@ -58,6 +59,12 @@ const callGetConfig = rpc.declare({
 const callSetConfig = rpc.declare({
 	object: 'luci.awgwatchdog',
 	method: 'set_config',
+	params: {
+		tunnel: 'string', wan: 'string', tunnel_ip: 'string',
+		wan_ip: 'string', interval: 'string', grace: 'string',
+		t_restarts: 'string', w_restarts: 'string',
+		digest_hour: 'string', report_on_incident: 'string'
+	},
 	timeout: 30000,
 	expect: {}
 });

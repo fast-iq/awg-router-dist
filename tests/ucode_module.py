@@ -101,6 +101,8 @@ let p3 = o.set_pause.call({ args: { pause: 'true' } });
 print('pause_str=' + p3.paused + '\n');
 let p4 = o.set_pause.call({ args: { pause: '0' } });
 print('pause_strclr=' + p4.paused + '\n');
+let p5 = o.set_pause.call({ args: {} });
+print('pause_noarg_err=' + (p5.error != null) + '\n');
 let gc = o.get_config.call({});
 print('cfg_tunnel=' + gc.config.tunnel + '\n');
 print('cfg_interval=' + gc.config.interval + '\n');
@@ -165,6 +167,7 @@ assert 'pause_set=true' in out
 assert 'pause_clr=false' in out
 assert 'pause_str=true' in out, 'string coercion: ubus JSON carries flags as STRING'
 assert 'pause_strclr=false' in out
+assert 'pause_noarg_err=true' in out, 'missing flag must not mean resume'
 assert 'app=4.0-r1' in out
 assert 'cfg_tunnel=awg1' in out
 assert 'cfg_interval=null' in out
