@@ -164,13 +164,21 @@ function rttChart(csv) {
 	]);
 }
 
+/* NOTE: ui.createHandlerFn() forwards the Event (or the view instance), NOT
+ * the button node — node handlers must always close over the node instead. */
+const REPORT_LABEL = _('Create & download report');
+
+function setLabel(btn, text) {
+	btn.textContent = text;
+}
+
 function runReport(btn) {
 	btn.disabled = true;
 
 	const base = _('Collecting');
 	const restore = () => {
 		btn.disabled = false;
-		btn.firstChild.data = _('Create & download report');
+		setLabel(btn, REPORT_LABEL);
 	};
 	const fail = (msg) => {
 		restore();
@@ -201,7 +209,7 @@ function runReport(btn) {
 		setTimeout(() => {
 			callReportCheck().then((st) => {
 				secs += 5;
-				btn.firstChild.data = '%s %d s'.format(base, secs);
+				setLabel(btn, '%s %d s'.format(base, secs));
 
 				if (st && st.state === 'running') {
 					if (secs > 240)
@@ -227,7 +235,7 @@ function runReport(btn) {
 		}, 5000);
 	};
 
-	btn.firstChild.data = base;
+	setLabel(btn, base);
 	callReport().then((res) => {
 		if (res && (res.started === true || res.running === true))
 			poll();
@@ -242,17 +250,17 @@ function makeActionButton(label, cls, confirmText, fn) {
 	btn.addEventListener('click', () => {
 		const task = () => {
 			btn.disabled = true;
-			btn.firstChild.data = _('Working…');
+			setLabel(btn, _('Working…'));
 			fn().then((res) => {
 				btn.disabled = false;
-				btn.firstChild.data = label;
+				setLabel(btn, label);
 				if (res && res.ok === false)
 					ui.addNotification(null, E('p', String(res.error || 'failed')), 'error');
 				else
 					ui.toast('info', label, 3000);
 			}).catch((e) => {
 				btn.disabled = false;
-				btn.firstChild.data = label;
+				setLabel(btn, label);
 				ui.addNotification(null, E('p', e.message || String(e)), 'error');
 			});
 		};
@@ -377,22 +385,24 @@ return view.extend({
 
 		const btn = E('button', {
 			'class': 'cbi-button cbi-button-action',
-			'click': ui.createHandlerFn(this, runReport),
-		}, _('Create & download report'));
+		}, REPORT_LABEL);
+		btn.addEventListener('click', () => runReport(btn));
 
 		const pauseBtn = E('button', {
 			'class': 'cbi-button ' + (st.paused ? 'cbi-button-positive' : 'cbi-button-negative'),
 			'style': 'margin-right:.5em',
-			'click': ui.createHandlerFn(this, (el) => {
-				el.disabled = true;
-				callPause({ pause: !st.paused }).then((res) => {
-					location.reload();
-				}).catch((e) => {
-					el.disabled = false;
-					ui.addNotification(null, E('p', e.message || String(e)), 'error');
-				});
-			})
 		}, st.paused ? _('Resume watchdog') : _('Pause watchdog'));
+		pauseBtn.addEventListener('click', () => {
+			pauseBtn.disabled = true;
+			setLabel(pauseBtn, _('Working…'));
+			callPause({ pause: !st.paused }).then((res) => {
+				location.reload();
+			}).catch((e) => {
+				pauseBtn.disabled = false;
+				setLabel(pauseBtn, st.paused ? _('Resume watchdog') : _('Pause watchdog'));
+				ui.addNotification(null, E('p', e.message || String(e)), 'error');
+			});
+		});
 
 		const body = E([
 			E('h2', _('AWG Watchdog')),

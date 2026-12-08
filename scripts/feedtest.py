@@ -461,6 +461,15 @@ def main():
         declared = ACL_METHODS.get("luci.awgwatchdog", set())
         bad = {m for s, m in calls if s == "luci.awgwatchdog" and m not in declared}
         check("JS: every rpcd call is acl-granted", not bad, f"{sorted(bad)}")
+        # ui.createHandlerFn forwards the Event/view instance, NOT the button
+        # node: node-mutating handlers must close over the node instead
+        # (learned 12-08: runReport threw TypeError on btn.firstChild and the
+        # button looked "dead" with zero visible reaction)
+        srcjs = open(js_page).read()
+        check("JS: no ui.createHandlerFn(this, …) node handlers",
+              "ui.createHandlerFn(this" not in srcjs)
+        check("JS: no firstChild.data label mutation (use textContent)",
+              "firstChild.data" not in srcjs)
         for p in ("luci/awgwatchdog.js", "luci/amneziawg.js"):
             f = os.path.join(ROOT, p)
             if os.path.isfile(f):
