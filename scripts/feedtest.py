@@ -500,6 +500,20 @@ def main():
         # calling it throws TypeError inside .then and surfaces as a bogus
         # "Report failed" (learned 12-08)
         check("JS: no ui.toast (not a luci-base API)", "ui.toast" not in srcjs)
+        # LuCI's E(tag, second): a BARE NODE as second arg is treated as
+        # ATTRS, not as a child - E('p', someElement) silently yields an
+        # empty <p> (the settings save button was invisible for 14 revisions
+        # this way; children must be passed as arrays).
+        _jse = open(js_page).read()
+        _jse_code = "\n".join(l for l in _jse.splitlines()
+                               if not l.lstrip().startswith(("*", "//", "/*")))
+        _known_str_or_array = {"rows", "badges", "label", "text", "hint", "title"}
+        _badwrap = sorted({m.group(0) for m in __import__("re").finditer(
+            r"E\('(\w+)', ([a-z][A-Za-z0-9_]*)\)", _jse_code)
+            if m.group(2) not in _known_str_or_array})
+        check("JS: E(tag, ident) second arg is only string/array var "
+              "(Node second arg becomes empty wrapper)",
+              not _badwrap, "-> " + ", ".join(_badwrap))
         # rpc.declare() only forwards keys listed in options.params - any
         # call argument object without a params schema silently sends {}
         # (set_pause then took the resume branch; learned 12-08). Every

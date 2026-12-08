@@ -30,7 +30,7 @@ packages:
   - name: luci-app-awg-watchdog
     build: mkpkg
     arch: noarch
-    version: 4.0.2-r14
+    version: 4.0.2-r15
     files: ./pkgroot/luci-app-awg-watchdog
     description: "LuCI page Status -> AWG Watchdog: history, 24h RTT chart, recovery buttons, settings form with auto-detected interfaces (typed values win)."
     depends: [awg-watchdog]

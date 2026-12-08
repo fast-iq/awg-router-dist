@@ -422,11 +422,13 @@ function settingsCard(cfg) {
 	const card = E('div', { 'class': 'section' }, [
 		E('h4', _('Watchdog settings')),
 		E('div', rows),
-		E('p', saveBtn),
+		E('p', [saveBtn]),
 		E('p', { 'style': 'font-size:85%;color:#888' },
 			_('Detected defaults are pre-filled as suggestions; typed values win. Empty fields keep their stored values; the report key is never shown back.'))
 	]);
 
+	/* NOTE: LuCI's E(tag, second) treats a bare Node second-arg as ATTRS,
+ * not a child (E('p', node) yields an empty <p>) - children must be arrays. */
 	/* visibility self-check (debug aid requested by user 12-08) */
 	setTimeout(() => {
 		console.log('[awg] settings card in DOM:', document.body.contains(card),
