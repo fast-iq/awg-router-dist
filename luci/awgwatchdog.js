@@ -195,20 +195,67 @@ function runReport(btn) {
 
 	let secs = 0, idles = 0;
 
+	const saveBlob = (r) => {
+		let url = URL.createObjectURL(r.blob);
+		let a = document.createElement('a');
+		a.href = url;
+		a.download = r.name;
+		document.body.appendChild(a);
+		a.click();
+		a.remove();
+		setTimeout(() => URL.revokeObjectURL(url), 30000);
+	};
+
 	const download = (st) => {
 		restore();
 
 		if (st.web) {
-			/* token in name, pruned after 1 hour.  Browsers block scripted
-			 * auto-downloads ("browser prevented/запретил"), so offer a real
-			 * link the user activates - a genuine user gesture. */
+			/* Chrome blocks file downloads from self-signed TLS origins
+			 * ("insecure download blocked" / "запрещено") even on a genuine
+			 * click. Fetch the static file with fetch() (same-origin, so the
+			 * cert exception the user already accepted applies), then save it
+			 * as a Blob; the plain fallback link stays in the notification. */
+			let dlBtn = E('button', { class: 'btn btn-primary btn-xs' },
+				_('Download archive'));
+			dlBtn.addEventListener('click', () => {
+				dlBtn.disabled = true;
+				setLabel(dlBtn, _('Preparing…'));
+				fetch(st.web).then((resp) => {
+					if (!resp.ok)
+						throw new Error('HTTP ' + resp.status);
+					return resp.blob().then((b) => ({
+						blob: b,
+						name: st.web.split('/').pop()
+					}));
+				}).then((r) => {
+					try {
+						saveBlob({ blob: r.blob, name: r.name });
+					} catch (e) {
+						dlBtn.disabled = false;
+						setLabel(dlBtn, _('Download archive'));
+						ui.addNotification(null, E('p', _('Download failed: %s').format(
+							String(e))), 'error');
+						return;
+					}
+					setLabel(dlBtn, _('Saved'));
+					ui.addNotification(null, E('p', _('Archive saved: %s').format(
+						r.name)), 'info', 8000);
+				}).catch((e) => {
+					dlBtn.disabled = false;
+					setLabel(dlBtn, _('Download archive'));
+					ui.addNotification(null, E('p', _('Download failed: %s').format(
+						String(e))), 'error');
+				});
+			});
 			ui.addNotification(null, E('p', [
 				_('Report ready: '),
+				dlBtn,
+				E('br'),
 				E('a', { href: st.web, download: st.web.split('/').pop() },
-					_('Download archive')),
+					_('direct link')),
 				E('br'),
 				E('small', st.archive)
-			]), 'info', 60000);
+			]), 'info', 120000);
 		} else {
 			ui.addNotification(null, E('p', _('Report created on device: %s').format(st.archive)));
 		}

@@ -46,6 +46,7 @@ const callRestartWan = rpc.declare({
 const callPause = rpc.declare({
 	object: 'luci.awgwatchdog',
 	method: 'set_pause',
+	params: { pause: 'string' },
 	expect: {}
 });
 
@@ -58,6 +59,12 @@ const callGetConfig = rpc.declare({
 const callSetConfig = rpc.declare({
 	object: 'luci.awgwatchdog',
 	method: 'set_config',
+	params: {
+		tunnel: 'string', wan: 'string', tunnel_ip: 'string',
+		wan_ip: 'string', interval: 'string', grace: 'string',
+		t_restarts: 'string', w_restarts: 'string',
+		digest_hour: 'string', report_on_incident: 'string'
+	},
 	timeout: 30000,
 	expect: {}
 });
@@ -188,18 +195,67 @@ function runReport(btn) {
 
 	let secs = 0, idles = 0;
 
+	const saveBlob = (r) => {
+		let url = URL.createObjectURL(r.blob);
+		let a = document.createElement('a');
+		a.href = url;
+		a.download = r.name;
+		document.body.appendChild(a);
+		a.click();
+		a.remove();
+		setTimeout(() => URL.revokeObjectURL(url), 30000);
+	};
+
 	const download = (st) => {
 		restore();
 
 		if (st.web) {
-			/* same-origin download; token in name, pruned after 1 hour */
-			const a = document.createElement('a');
-			a.href = st.web;
-			a.download = st.web.split('/').pop();
-			document.body.appendChild(a);
-			a.click();
-			a.remove();
-			ui.toast('info', _('Report ready: %s').format(st.archive), 5000);
+			/* Chrome blocks file downloads from self-signed TLS origins
+			 * ("insecure download blocked" / "запрещено") even on a genuine
+			 * click. Fetch the archive over the authenticated RPC channel
+			 * and hand it to the browser as a same-origin Blob; the plain
+			 * fallback link stays in the notification. */
+			let dlBtn = E('button', { class: 'btn btn-primary btn-xs' },
+				_('Download archive'));
+			dlBtn.addEventListener('click', () => {
+				dlBtn.disabled = true;
+				setLabel(dlBtn, _('Preparing…'));
+				fetch(st.web).then((resp) => {
+					if (!resp.ok)
+						throw new Error('HTTP ' + resp.status);
+					return resp.blob().then((b) => ({
+						blob: b,
+						name: st.web.split('/').pop()
+					}));
+				}).then((r) => {
+					try {
+						saveBlob({ blob: r.blob, name: r.name });
+					} catch (e) {
+						dlBtn.disabled = false;
+						setLabel(dlBtn, _('Download archive'));
+						ui.addNotification(null, E('p', _('Download failed: %s').format(
+							String(e))), 'error');
+						return;
+					}
+					setLabel(dlBtn, _('Saved'));
+					ui.addNotification(null, E('p', _('Archive saved: %s').format(
+						r.name)), 'info', 8000);
+				}).catch((e) => {
+					dlBtn.disabled = false;
+					setLabel(dlBtn, _('Download archive'));
+					ui.addNotification(null, E('p', _('Download failed: %s').format(
+						String(e))), 'error');
+				});
+			});
+			ui.addNotification(null, E('p', [
+				_('Report ready: '),
+				dlBtn,
+				E('br'),
+				E('a', { href: st.web, download: st.web.split('/').pop() },
+					_('direct link')),
+				E('br'),
+				E('small', st.archive)
+			]), 'info', 120000);
 		} else {
 			ui.addNotification(null, E('p', _('Report created on device: %s').format(st.archive)));
 		}
@@ -257,7 +313,7 @@ function makeActionButton(label, cls, confirmText, fn) {
 				if (res && res.ok === false)
 					ui.addNotification(null, E('p', String(res.error || 'failed')), 'error');
 				else
-					ui.toast('info', label, 3000);
+					ui.addNotification(null, E('p', label), 'info', 3000);
 			}).catch((e) => {
 				btn.disabled = false;
 				setLabel(btn, label);
@@ -341,7 +397,7 @@ function settingsCard(cfg) {
 			if (!res || res.ok !== true)
 				ui.addNotification(null, E('p', (res && res.error) || 'failed'), 'error');
 			else
-				ui.toast('info', _('Saved - watchdog restarted'), 4000);
+				ui.addNotification(null, E('p', _('Saved - watchdog restarted')), 'info', 4000);
 		}).catch((e) => {
 			saveBtn.disabled = false;
 			ui.addNotification(null, E('p', e.message || String(e)), 'error');
@@ -395,7 +451,7 @@ return view.extend({
 		pauseBtn.addEventListener('click', () => {
 			pauseBtn.disabled = true;
 			setLabel(pauseBtn, _('Working…'));
-			callPause({ pause: !st.paused }).then((res) => {
+			callPause({ pause: String(!st.paused) }).then((res) => {
 				location.reload();
 			}).catch((e) => {
 				pauseBtn.disabled = false;
