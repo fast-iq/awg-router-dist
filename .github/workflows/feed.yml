@@ -79,7 +79,32 @@ jobs:
         with:
           path: out
 
-      - uses: actions/deploy-pages@v4
+      - name: wait for artifact metadata visibility (Pages deploy race)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          for i in $(seq 1 20); do
+            n=$(curl -s -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=50" \
+              | python3 -c "import json,sys; d=json.load(sys.stdin); print(sum(1 for a in d['artifacts'] if a['name']=='github-pages' and a['workflow_run']['id']==$GITHUB_RUN_ID and not a['expired']))")
+            echo "github-pages artifacts visible for this run: $n"
+            [ "$n" = "1" ] && break
+            sleep 15
+          done
+          sleep 10
+
+      - name: deploy to Pages (attempt 1)
+        id: pages1
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: backoff before Pages retry
+        if: steps.pages1.outcome == 'failure'
+        run: sleep 90
+
+      - name: deploy to Pages (attempt 2)
+        if: steps.pages1.outcome == 'failure'
+        uses: actions/deploy-pages@v4
 
       - name: verify published feed is live and matches this build
         run: |
