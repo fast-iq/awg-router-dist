@@ -43,6 +43,9 @@ jobs:
       - name: report wall-clock cap (runw) harness
         run: python3 tests/watchdog_report_runw.py
 
+      - name: report secret-redaction harness
+        run: python3 tests/watchdog_report_redact.py
+
       - uses: owfeed/owfeed/setup@v0.5.9
 
       - run: ./assemble.sh
