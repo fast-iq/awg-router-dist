@@ -192,14 +192,16 @@ function runReport(btn) {
 		restore();
 
 		if (st.web) {
-			/* same-origin download; token in name, pruned after 1 hour */
-			const a = document.createElement('a');
-			a.href = st.web;
-			a.download = st.web.split('/').pop();
-			ui.addNotification(null, E('p', _('Report ready: %s').format(st.archive)), 'info', 5000);
-			document.body.appendChild(a);
-			a.click();
-			a.remove();
+			/* token in name, pruned after 1 hour.  Browsers block scripted
+			 * auto-downloads ("browser prevented/запретил"), so offer a real
+			 * link the user activates - a genuine user gesture. */
+			ui.addNotification(null, E('p', [
+				_('Report ready: '),
+				E('a', { href: st.web, download: st.web.split('/').pop() },
+					_('Download archive')),
+				E('br'),
+				E('small', st.archive)
+			]), 'info', 60000);
 		} else {
 			ui.addNotification(null, E('p', _('Report created on device: %s').format(st.archive)));
 		}
