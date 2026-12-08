@@ -470,6 +470,12 @@ def main():
               "runw() {" in rsrc and "runw 15" in rsrc and "runw 20 sh -c" in rsrc)
         # a TERM/INT trap without `exit` swallows the budget alarm (12-08:
         # collector ignored the 110s budget and the UI timed out at 4 min)
+        # minimal busybox builds lack even the `hostname` applet (12-08):
+        # shipped scripts must read /proc/sys/kernel/hostname instead
+        import re as _re3
+        check("awg-report: no bare `hostname` command (applet may be absent)",
+              not _re3.search(r"\$\((?![^)]*\/)hostname\b|(?<![\w/])hostname[ \t;|&]", rsrc),
+              "use cat /proc/sys/kernel/hostname")
         for _m in _re2.finditer(r"trap '([^']*)'[^\n]*\b(TERM|INT)\b", rsrc):
             check("awg-report: signal trap exits explicitly",
                   "exit" in _m.group(1), f"trap handler: {_m.group(1)[:40]}")

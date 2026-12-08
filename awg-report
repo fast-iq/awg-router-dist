@@ -16,7 +16,7 @@
 #   awg-report            - create archive, print its path
 #   awg-report --quiet    - print only the archive path (for LuCI rpcd)
 
-VERSION=1.3
+VERSION=1.4
 BUILD_DATE=unknown
 GIT_REV=unknown
 
@@ -106,7 +106,7 @@ say "* collecting into $OUTDIR"
 
 # ---- identity / platform -------------------------------------------------
 capsh 01-meta.txt "host identity" \
-	"hostname; uname -a; cat /etc/openwrt_release 2>/dev/null; cat /proc/device-tree/model 2>/dev/null; echo; cat /proc/sys/kernel/random/boot_id; echo 'uptime: '\$(cut -d' ' -f1 /proc/uptime)s"
+	"cat /proc/sys/kernel/hostname; uname -a; cat /etc/openwrt_release 2>/dev/null; cat /proc/device-tree/model 2>/dev/null; echo; cat /proc/sys/kernel/random/boot_id; echo 'uptime: '\$(cut -d' ' -f1 /proc/uptime)s"
 
 capsh 02-load-mem.txt "load and memory" \
 	"cat /proc/loadavg; free; echo '--- top mem ---'; ps w 2>/dev/null | head -3; top -bn1 2>/dev/null | head -25"
@@ -184,7 +184,7 @@ sed -i -E '
 
 # ---- manifest + pack ----------------------------------------------------------
 {
-	echo "awg-report v$VERSION on $(hostname) epoch=$(date +%s) utc=$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
+	echo "awg-report v$VERSION on $(cat /proc/sys/kernel/hostname 2>/dev/null || echo unknown) epoch=$(date +%s) utc=$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
 	echo "note: secret material (private/preshared keys, decoys, wifi psk, bot tokens) is REDACTED"
 	echo "note: sections carry their capture epoch; correlate via epoch, not line order"
 	echo "--- files ---"
@@ -206,3 +206,4 @@ say "archive: $TAR"
 [ -n "$DL" ] && say "download: http://<router-ip>$DL"
 # last line = machine-readable: path + optional web path
 echo "$TAR${DL:+ $DL}"
+exit 0
