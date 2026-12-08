@@ -11,12 +11,13 @@
 # awg_i1..i5 / header-protection keys / wifi psk / telegram bot token.
 #
 # v1.0
+# v1.6: download token via od|tr (hexdump short-line space padding -> uhttpd 403)
 #
 # Usage:
 #   awg-report            - create archive, print its path
 #   awg-report --quiet    - print only the archive path (for LuCI rpcd)
 
-VERSION=1.5
+VERSION=1.6
 BUILD_DATE=unknown
 GIT_REV=unknown
 
@@ -29,7 +30,13 @@ STAMP=$(date +%Y%m%d-%H%M%S)
 OUTDIR=/tmp/awg-report.$$
 TAR=/tmp/awg-report-$STAMP.tar.gz
 WWWDIR=/www/r
-DLNAME=awg-report-$STAMP-$(head -c 8 /dev/urandom | hexdump -e '16/1 "%02x"' 2>/dev/null || echo "$$").tgz
+# Token MUST be exactly hex with no whitespace: hexdump -e pads short lines
+# with spaces (uhttpd 403s URLs containing them), so use od|tr and a guard.
+DLTOKEN=$(od -An -tx1 -N8 /dev/urandom 2>/dev/null | tr -d ' \n')
+case "$DLTOKEN" in
+\t*[!0-9a-f]*|"") DLTOKEN="$$" ;;
+esac
+DLNAME=awg-report-$STAMP-$DLTOKEN.tgz
 
 # global budget: kill ourselves rather than hang rpcd forever.
 # NOTE: a trap on TERM/INT REPLACES the default kill behaviour - without an

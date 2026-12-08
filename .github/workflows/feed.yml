@@ -46,6 +46,9 @@ jobs:
       - name: report secret-redaction harness
         run: python3 tests/watchdog_report_redact.py
 
+      - name: awg-report download-token harness (no-space token; uhttpd 403 regression)
+        run: python3 tests/watchdog_report_token.py
+
       - uses: owfeed/owfeed/setup@v0.5.9
 
       - run: ./assemble.sh

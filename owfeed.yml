@@ -19,7 +19,7 @@ packages:
   - name: awg-watchdog
     build: mkpkg
     arch: noarch
-    version: 4.0.2-r8
+    version: 4.0.2-r13
     files: ./pkgroot/awg-watchdog
     description: "AmneziaWG link watchdog: ICMP/URL/TCP/WAN/signal probes, RTT ring, staged recovery (tunnel->WAN->reboot), SAFE MODE, offline event queue, daily digest, self-delivered forensic report to an awg-easy panel. Ships awg-report and awg-notify-file."
     scripts:
