@@ -454,6 +454,19 @@ def main():
             ucode_compile(os.path.join(ROOT, "luci", "luci.amneziawg"), ucode_bin, sdir)
         else:
             print("SKIP ucode syntax (no ucode binary; set $UCODE)")
+    # `timeout` is not guaranteed in OpenWrt busybox builds; shipped scripts
+    # must detect it and degrade (12-08: report was 100% rc=127 stubs)
+    rpt = os.path.join(ROOT, "awg-report")
+    if os.path.isfile(rpt):
+        rsrc = open(rpt).read()
+        import re as _re2
+        bare = _re2.findall(r"^[ \t]*timeout [0-9]", rsrc, _re2.M)
+        check("awg-report: no bare `timeout` calls (busybox may lack it)",
+              not bare, f"{len(bare)} bare calls")
+        if "timeout" in rsrc:
+            check("awg-report: TIMEOUT_BIN detection present",
+                  "TIMEOUT_BIN=" in rsrc and "command -v timeout" in rsrc)
+
     if os.path.isfile(js_page):
         js_syntax(js_page)
         calls = js_rpc_calls(js_page)

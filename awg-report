@@ -37,6 +37,17 @@ trap 'kill $KILLER 2>/dev/null' EXIT INT TERM
 
 mkdir -p "$OUTDIR"
 
+# Per-section wall-clock caps need `timeout`, which is NOT present in every
+# OpenWrt busybox build (12-08: RPi4 feed build lacks it -> every section
+# died with rc=127 and the whole report was error stubs). Detect it; without
+# it run the command directly - the global kill-alarm below still bounds the
+# entire collection run.
+TIMEOUT_BIN=""
+for _t in /usr/bin/timeout /bin/timeout; do
+	[ -x "$_t" ] && TIMEOUT_BIN=$_t && break
+done
+[ -z "$TIMEOUT_BIN" ] && TIMEOUT_BIN=$(command -v timeout 2>/dev/null)
+
 # cap <file> <description> <command...>
 cap() {
 	f=$1; shift
@@ -44,7 +55,11 @@ cap() {
 	{
 		echo "== $desc"
 		echo "== epoch=$(date +%s) utc=$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-		timeout 15 "$@" 2>&1 </dev/null || echo "[command failed/timeout: rc=$?]"
+		if [ -n "$TIMEOUT_BIN" ]; then
+			"$TIMEOUT_BIN" 15 "$@" 2>&1 </dev/null || echo "[command failed/timeout: rc=$?]"
+		else
+			"$@" 2>&1 </dev/null || echo "[command failed: rc=$?]"
+		fi
 	} >"$OUTDIR/$f"
 }
 
@@ -55,7 +70,11 @@ capsh() {
 	{
 		echo "== $desc"
 		echo "== epoch=$(date +%s) utc=$(date -u '+%Y-%m-%dT%H:%M:%SZ')"
-		timeout 20 sh -c "$*" 2>&1 </dev/null || echo "[command failed/timeout: rc=$?]"
+		if [ -n "$TIMEOUT_BIN" ]; then
+			"$TIMEOUT_BIN" 20 sh -c "$*" 2>&1 </dev/null || echo "[command failed/timeout: rc=$?]"
+		else
+			sh -c "$*" 2>&1 </dev/null || echo "[command failed: rc=$?]"
+		fi
 	} >"$OUTDIR/$f"
 }
 
