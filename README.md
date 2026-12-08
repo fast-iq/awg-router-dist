@@ -101,6 +101,10 @@ The page header shows the exact installed package versions plus UTC build
 date and git revision — so "did it actually update?" is answerable at a
 glance (the installer prints the same).
 
+LuCI page upgrades apply instantly: the package post-install clears LuCI's
+/tmp JS/index caches (an old minified view module could otherwise shadow the
+new one until an uhttpd restart).
+
 Report collection is asynchronous: the button launches the collector in the
 background (rpcd returns immediately, so LuCI never freezes), shows elapsed
 seconds while it runs, then downloads the archive when ready. Sections are
@@ -199,6 +203,10 @@ wget -qO- https://raw.githubusercontent.com/fast-iq/awg-router-dist/main/git-mod
 
 В шапке страницы — точные версии установленных пакетов, UTC-дата сборки и
 git-ревизия: «обновилось или нет» видно сразу (инсталлер печатает то же).
+
+Обновления страницы LuCI применяются сразу: post-install пакета чистит
+кеши JS/индекса в /tmp (старая минифицированная копия view-модуля могла
+перекрывать новую до перезапуска uhttpd).
 
 Сбор отчёта асинхронная: кнопка запускает коллектор в фоне (rpcd отвечает
 сразу — LuCI не замерает), показывает секунды хода сборки и скачивает архив

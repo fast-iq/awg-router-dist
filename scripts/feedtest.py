@@ -242,6 +242,13 @@ def validate_owfeed(root):
             check(f"owfeed {e['name']}: post-install exists", os.path.isfile(s), s)
             if os.path.isfile(s):
                 sh_syntax(s)
+                if e["name"].startswith("luci-app-"):
+                    # LuCI serves view JS from /tmp/luci-modulecache: an
+                    # upgrade without clearing it leaves the OLD page live
+                    # (learned 12-08, async report r3 "nothing changed")
+                    body = open(s).read()
+                    check(f"owfeed {e['name']}: post-install clears LuCI JS/index cache",
+                          "luci-modulecache" in body, s)
         for c in e.get("conffiles", []):
             pkgdir = os.path.join(root, e["name"]) if root else None
             if pkgdir and os.path.isdir(pkgdir):
