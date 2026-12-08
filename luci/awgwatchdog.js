@@ -196,10 +196,10 @@ function runReport(btn) {
 			const a = document.createElement('a');
 			a.href = st.web;
 			a.download = st.web.split('/').pop();
+			ui.addNotification(null, E('p', _('Report ready: %s').format(st.archive)), 'info', 5000);
 			document.body.appendChild(a);
 			a.click();
 			a.remove();
-			ui.toast('info', _('Report ready: %s').format(st.archive), 5000);
 		} else {
 			ui.addNotification(null, E('p', _('Report created on device: %s').format(st.archive)));
 		}
@@ -257,7 +257,7 @@ function makeActionButton(label, cls, confirmText, fn) {
 				if (res && res.ok === false)
 					ui.addNotification(null, E('p', String(res.error || 'failed')), 'error');
 				else
-					ui.toast('info', label, 3000);
+					ui.addNotification(null, E('p', label), 'info', 3000);
 			}).catch((e) => {
 				btn.disabled = false;
 				setLabel(btn, label);
@@ -341,7 +341,7 @@ function settingsCard(cfg) {
 			if (!res || res.ok !== true)
 				ui.addNotification(null, E('p', (res && res.error) || 'failed'), 'error');
 			else
-				ui.toast('info', _('Saved - watchdog restarted'), 4000);
+				ui.addNotification(null, E('p', _('Saved - watchdog restarted')), 'info', 4000);
 		}).catch((e) => {
 			saveBtn.disabled = false;
 			ui.addNotification(null, E('p', e.message || String(e)), 'error');

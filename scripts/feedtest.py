@@ -470,6 +470,10 @@ def main():
               "ui.createHandlerFn(this" not in srcjs)
         check("JS: no firstChild.data label mutation (use textContent)",
               "firstChild.data" not in srcjs)
+        # ui.toast does not exist in luci-base (only ui.addNotification);
+        # calling it throws TypeError inside .then and surfaces as a bogus
+        # "Report failed" (learned 12-08)
+        check("JS: no ui.toast (not a luci-base API)", "ui.toast" not in srcjs)
         # rpcd-ucode publishes string-hinted args as STRING policy and ubus
         # JSON bool/int values fail it (INVALID_ARGUMENT; set_pause, 12-08):
         # RPC arg literals must pass strings only
