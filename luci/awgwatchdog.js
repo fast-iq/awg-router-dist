@@ -395,7 +395,7 @@ return view.extend({
 		pauseBtn.addEventListener('click', () => {
 			pauseBtn.disabled = true;
 			setLabel(pauseBtn, _('Working…'));
-			callPause({ pause: !st.paused }).then((res) => {
+			callPause({ pause: String(!st.paused) }).then((res) => {
 				location.reload();
 			}).catch((e) => {
 				pauseBtn.disabled = false;

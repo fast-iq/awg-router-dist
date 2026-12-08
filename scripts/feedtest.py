@@ -470,6 +470,20 @@ def main():
               "ui.createHandlerFn(this" not in srcjs)
         check("JS: no firstChild.data label mutation (use textContent)",
               "firstChild.data" not in srcjs)
+        # rpcd-ucode publishes string-hinted args as STRING policy and ubus
+        # JSON bool/int values fail it (INVALID_ARGUMENT; set_pause, 12-08):
+        # RPC arg literals must pass strings only
+        import re as _re
+        for lit in _re.findall(r"call[A-Z]\w*\(\s*\{[^{}]*\}", srcjs):
+            badv = _re.findall(r":\s*(?:!(?!=)|true\b|false\b|\d)", lit)
+            check(f"JS: RPC arg literals pass strings ({lit[:38]}...)",
+                  not badv, f"non-string arg values {badv}")
+        if os.path.isfile(ucode_mod):
+            usrc = open(ucode_mod).read()
+            for blk in _re.findall(r"args:\s*\{([^}]*)\}", usrc, _re.S):
+                badd = _re.findall(r"'(Boolean|Bool|Int|Integer|Double|Array|Object)'", blk)
+                check("ucode: no Boolean/Int arg hints (policy is STRING)",
+                      not badd, f"{sorted(set(badd))}")
         for p in ("luci/awgwatchdog.js", "luci/amneziawg.js"):
             f = os.path.join(ROOT, p)
             if os.path.isfile(f):

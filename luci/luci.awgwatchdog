@@ -243,10 +243,14 @@ const methods = {
 	},
 
 	set_pause: {
-		args: { pause: 'Boolean' },
+		// rpcd-ucode derives the ubus policy from the hint's ucode type: any
+		// string hint => BLOBMSG_TYPE_STRING policy, and ubus JSON booleans fail
+		// strict validation (INVALID_ARGUMENT; rpcd ucode.c) - the flag must
+		// travel as a STRING and be coerced here.
+		args: { pause: 'String' },
 		call: function(req) {
 		let params = req.args ?? {};
-		if (params != null && (params.pause == true || params.pause == '1'))
+		if (params != null && (params.pause == true || params.pause == '1' || params.pause == 'true'))
 			sh('touch /tmp/awg-watchdog.pause');
 		else
 			sh('rm -f /tmp/awg-watchdog.pause');
