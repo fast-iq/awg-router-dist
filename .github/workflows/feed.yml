@@ -40,6 +40,9 @@ jobs:
       - name: watchdog state-machine shell harness
         run: python3 tests/watchdog_shell.py
 
+      - name: report wall-clock cap (runw) harness
+        run: python3 tests/watchdog_report_runw.py
+
       - uses: owfeed/owfeed/setup@v0.5.9
 
       - run: ./assemble.sh

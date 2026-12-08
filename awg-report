@@ -16,7 +16,7 @@
 #   awg-report            - create archive, print its path
 #   awg-report --quiet    - print only the archive path (for LuCI rpcd)
 
-VERSION=1.1
+VERSION=1.3
 BUILD_DATE=unknown
 GIT_REV=unknown
 
@@ -31,9 +31,13 @@ TAR=/tmp/awg-report-$STAMP.tar.gz
 WWWDIR=/www/r
 DLNAME=awg-report-$STAMP-$(head -c 8 /dev/urandom | hexdump -e '16/1 "%02x"' 2>/dev/null || echo "$$").tgz
 
-# global budget: kill ourselves rather than hang rpcd forever
+# global budget: kill ourselves rather than hang rpcd forever.
+# NOTE: a trap on TERM/INT REPLACES the default kill behaviour - without an
+# explicit exit the script swallows the alarm and runs forever (12-08: UI
+# waited the full 4 minutes while the collector ignored the 110s budget).
 ( sleep 110; kill -TERM $$ 2>/dev/null ) & KILLER=$!
-trap 'kill $KILLER 2>/dev/null' EXIT INT TERM
+trap 'kill $KILLER 2>/dev/null' EXIT
+trap 'kill $KILLER 2>/dev/null; echo "[awg-report: global budget exceeded]"; exit 143' TERM INT
 
 mkdir -p "$OUTDIR"
 
@@ -48,6 +52,26 @@ for _t in /usr/bin/timeout /bin/timeout; do
 done
 [ -z "$TIMEOUT_BIN" ] && TIMEOUT_BIN=$(command -v timeout 2>/dev/null)
 
+# Pure-shell wall-clock cap for builds without `timeout`: run the command in
+# the background, poll, hard-kill after <secs>. Returns 124 like `timeout`.
+runw() {
+	t=$1; shift
+	"$@" &
+	p=$!
+	i=0
+	while [ "$i" -lt "$t" ]; do
+		if ! kill -0 "$p" 2>/dev/null; then
+			wait "$p" 2>/dev/null
+			return $?
+		fi
+		sleep 1
+		i=$((i+1))
+	done
+	kill -9 "$p" 2>/dev/null
+	wait "$p" 2>/dev/null
+	return 124
+}
+
 # cap <file> <description> <command...>
 cap() {
 	f=$1; shift
@@ -58,7 +82,7 @@ cap() {
 		if [ -n "$TIMEOUT_BIN" ]; then
 			"$TIMEOUT_BIN" 15 "$@" 2>&1 </dev/null || echo "[command failed/timeout: rc=$?]"
 		else
-			"$@" 2>&1 </dev/null || echo "[command failed: rc=$?]"
+			runw 15 "$@" 2>&1 </dev/null || echo "[command failed/timeout: rc=$?]"
 		fi
 	} >"$OUTDIR/$f"
 }
@@ -73,7 +97,7 @@ capsh() {
 		if [ -n "$TIMEOUT_BIN" ]; then
 			"$TIMEOUT_BIN" 20 sh -c "$*" 2>&1 </dev/null || echo "[command failed/timeout: rc=$?]"
 		else
-			sh -c "$*" 2>&1 </dev/null || echo "[command failed: rc=$?]"
+			runw 20 sh -c "$*" 2>&1 </dev/null || echo "[command failed/timeout: rc=$?]"
 		fi
 	} >"$OUTDIR/$f"
 }
