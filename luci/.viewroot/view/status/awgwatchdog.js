@@ -379,11 +379,14 @@ function settingsCard(cfg) {
 		}
 
 		inputs[key] = input;
-		rows.push(E('div', { 'class': 'cbi-value' }, [
-			E('label', { 'class': 'cbi-value-title', 'for': 'awgwd-in-%s'.format(key) }, title),
-			E('div', { 'class': 'cbi-value-field' }, [
+		/* plain inline layout on purpose: cbi-value* classes only render
+		 * predictably inside a full CBI map; in a bare view the theme may
+		 * hide them (observed 12-08: card present in DOM, zero visible). */
+		rows.push(E('div', { 'style': 'display:flex;gap:.6em;align-items:flex-start;margin:.35em 0' }, [
+			E('label', { 'for': 'awgwd-in-%s'.format(key), 'style': 'flex:0 0 42%;padding-top:.3em' }, title),
+			E('div', { 'style': 'flex:1;min-width:0' }, [
 				input,
-				hint ? E('div', { 'class': 'cbi-value-description' }, hint) : ''
+				hint ? E('div', { 'style': 'font-size:85%;color:#888' }, hint) : ''
 			])
 		]));
 	});
@@ -399,26 +402,38 @@ function settingsCard(cfg) {
 				params[k] = v;
 		});
 
+		console.log('[awg] save clicked, payload keys:',
+			Object.keys(params).join(','), '(values withheld)');
 		saveBtn.disabled = true;
 		callSetConfig(params).then((res) => {
+			console.log('[awg] set_config response:', JSON.stringify(res));
 			saveBtn.disabled = false;
 			if (!res || res.ok !== true)
 				ui.addNotification(null, E('p', (res && res.error) || 'failed'), 'error');
 			else
 				ui.addNotification(null, E('p', _('Saved - watchdog restarted')), 'info', 4000);
 		}).catch((e) => {
+			console.log('[awg] set_config FAILED:', String(e));
 			saveBtn.disabled = false;
 			ui.addNotification(null, E('p', e.message || String(e)), 'error');
 		});
 	});
 
-	return E('div', { 'class': 'section' }, [
+	const card = E('div', { 'class': 'section' }, [
 		E('h4', _('Watchdog settings')),
 		E('div', rows),
 		E('p', saveBtn),
-		E('p', { 'class': 'description' },
+		E('p', { 'style': 'font-size:85%;color:#888' },
 			_('Detected defaults are pre-filled as suggestions; typed values win. Empty fields keep their stored values; the report key is never shown back.'))
 	]);
+
+	/* visibility self-check (debug aid requested by user 12-08) */
+	setTimeout(() => {
+		console.log('[awg] settings card in DOM:', document.body.contains(card),
+			'height:', card.offsetHeight, 'display:', getComputedStyle(card).display);
+	}, 0);
+
+	return card;
 }
 
 return view.extend({
