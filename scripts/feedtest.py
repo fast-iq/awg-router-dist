@@ -134,7 +134,17 @@ def validate_acl(path):
                 if isinstance(methods, list):
                     ACL_METHODS.setdefault(svc, set()).update(methods)
         for side in ("ro", "rw"):
-            pass  # covered above
+            pass  # covered above    # ---------------- ucode portability gates ----------------
+    _um = os.path.join(ROOT if "ROOT" in dir() else ".", "luci", "luci.awgwatchdog")
+    if os.path.isfile(_um):
+        _u = open(_um).read()
+        _u_code = "\n".join(l for l in _u.splitlines() if not l.lstrip().startswith(("//", "/*", "*")))
+        _three = [l.strip()[:60] for l in _u_code.splitlines()
+                  if __import__("re").search(r"index\([^()]*,[^()]*,[^()]*\)", l)]
+        check("ucode: no 3-arg index(s,c,start) (router ucode returns null)",
+              not _three, "; ".join(_three[:2]))
+
+
 
 
 # ---------------- ucode rpcd module ↔ acl ↔ JS ----------------

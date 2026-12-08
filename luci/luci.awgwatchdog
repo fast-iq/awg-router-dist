@@ -96,11 +96,14 @@ function confGet(src, key) {
 			 * comment may follow the closing quote (shipped conf template
 			 * ships TUNNEL_IF="awg1"   # comment - old parser returned the
 			 * whole tail and set_config then rejected the field) */
+			/* NOTE: the router's ucode returns NULL for 3-arg index(s, c,
+			 * start) - only 2-arg index() is portable; search the rest. */
 			if (substr(v, 0, 1) == '"') {
-				let e = index(v, '"', 1);
+				let rest = substr(v, 1);
+				let e = index(rest, '"');
 
-				if (e > 0)
-					return substr(v, 1, e - 1);
+				if (e != null && e >= 0)
+					return substr(rest, 0, e);
 			}
 			else {
 				let h = index(v, ' #');
