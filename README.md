@@ -107,7 +107,10 @@ new one until an uhttpd restart).
 
 Report collection is asynchronous: the button launches the collector in the
 background (rpcd returns immediately, so LuCI never freezes), shows elapsed
-seconds while it runs, then downloads the archive when ready. Sections are
+seconds while it runs, then offers the archive when ready. Download happens
+inside the page (fetch + Blob) — browsers block direct file downloads from
+the router's self-signed certificate, that path is exempt; a plain link
+remains as fallback. Sections are
 time-boxed and the whole run has a 110s budget; failures surface on the
 button with the collector's last log lines instead of an endless spinner.
 
@@ -209,8 +212,11 @@ git-ревизия: «обновилось или нет» видно сразу
 перекрывать новую до перезапуска uhttpd).
 
 Сбор отчёта асинхронная: кнопка запускает коллектор в фоне (rpcd отвечает
-сразу — LuCI не замерает), показывает секунды хода сборки и скачивает архив
-по готовности. Секции ограничены по времени, общий бюджет — 110 с; ошибки
+сразу — LuCI не замерает), показывает секунды хода сборки и по готовности
+предлагает архив: загрузка идёт средствами страницы (fetch + Blob) — прямое
+скачивание файлов браузеры блокируют из-за самоподписанного сертификата
+роутера, этот путь не блокируется; обычная ссылка осталась как запасной
+вариант. Секции ограничены по времени, общий бюджет — 110 с; ошибки
 показываются на кнопке с последними строками лога коллектора, а не вечным
 спиннером.
 
